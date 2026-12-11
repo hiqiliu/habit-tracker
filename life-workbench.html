@@ -2175,7 +2175,7 @@ const STORAGE_KEY = 'life_workbench_data';
 const DEFAULT_MODULES = [
   { id:'review', icon:'📔', name:'手账本' },
   { id:'bar', icon:'⚡', name:'能量站' },
-  { id:'library', icon:'📖', name:'图书馆' },
+  { id:'library', icon:'📖', name:'书影音' },
   { id:'gym', icon:'💪', name:'健身房' },
   { id:'study', icon:'📚', name:'学习桌' },
   { id:'finance', icon:'💰', name:'记账本' },
@@ -2330,6 +2330,8 @@ function runMigrations() {
   // 默认收起闲置模块（仅首次；用户恢复后不会再被重置）。数据保留，可在「模块显示」里放回
   if (!state.appPrefs) state.appPrefs = {};
   if (!Array.isArray(state.appPrefs.hiddenModules)) state.appPrefs.hiddenModules = ['finance'];
+  var libModule = (state.modules || []).find(function(m) { return m.id === 'library'; });
+  if (libModule && libModule.name === '图书馆') libModule.name = '书影音';
   migrateGymUnifiedTracking();
 }
 runMigrations();
@@ -2980,7 +2982,9 @@ function renderHomeQuickPanel() {
   var workouts = (state.gym.workouts || []).filter(function(w) { return w.date === ds; });
   var workoutMin = workouts.reduce(function(sum, w) { return sum + (parseInt(w.duration) || 0); }, 0);
   var hygieneCount = (state.bar.hygiene || []).filter(function(h) { return h.date === ds; }).length;
-  var readingCount = ((state.library || {}).items || []).filter(function(i) { return i.status === 'doing'; }).length;
+  var doingLib = ((state.library || {}).items || []).filter(function(i) { return i.status === 'doing'; });
+  var watchingCount = doingLib.filter(function(i) { return !(typeof libIsListenType === 'function' && libIsListenType(i.type)); }).length;
+  var listeningCount = doingLib.length - watchingCount;
   var perfumeCount = (state.bar.perfumes || []).filter(function(p) { return p.date === ds; }).length;
   var noteCount = (state.timeline || []).filter(function(t) { return t.date === ds && t.type === 'note'; }).length;
   var gratitude = (state.gratitude.entries || []).find(function(e) { return e.date === ds; });
@@ -2988,7 +2992,7 @@ function renderHomeQuickPanel() {
   var groups = [
     { id:'eat', icon:'🍽️', label:'吃', summary:mealCount+' 餐' },
     { id:'drink', icon:'🥤', label:'喝', summary:waterMl+' / '+WATER_GOAL+' ml'+(drinkCount ? ' · 饮料 '+drinkCount : '') },
-    { id:'joy', icon:'🌸', label:'乐', summary:'在看 '+readingCount+' · 试香 '+perfumeCount },
+    { id:'joy', icon:'🌸', label:'乐', summary:'在看 '+watchingCount+' · 在听 '+listeningCount+' · 试香 '+perfumeCount },
     { id:'workout', icon:'🏃', label:'动', summary:workouts.length+' 次 · '+workoutMin+' 分钟' },
     { id:'think', icon:'💬', label:'思', summary:'随手记 '+noteCount+(hasSummary ? ' · 小结已写' : '') },
     { id:'hygiene', icon:'🧼', label:'打卡', summary:'卫生 '+hygieneCount+' 次' }
@@ -3060,12 +3064,12 @@ function homeQuickAddWater() {
 }
 function homeQuickJoyBody(prefs) {
   var active = prefs.homeQuickTabs.joy || 'library';
-  if (['library','perfume'].indexOf(active) < 0) active = 'library';
+  if (['library','listen','perfume'].indexOf(active) < 0) active = 'library';
   var html = homeQuickTabsHtml('joy', [
-    { id:'library', icon:'📚', label:'在看' }, { id:'perfume', icon:'🌸', label:'试香' }
+    { id:'library', icon:'📚', label:'在看' }, { id:'listen', icon:'🎧', label:'在听' }, { id:'perfume', icon:'🌸', label:'试香' }
   ], active);
   if (active === 'library') {
-    var titles = ((state.library || {}).items || []).filter(function(i) { return i.status !== 'done'; })
+    var titles = ((state.library || {}).items || []).filter(function(i) { return i.status !== 'done' && !libIsListenType(i.type); })
       .map(function(i) { return '<option value="'+escHtml(i.title)+'"></option>'; }).join('');
     var types = ((state.library || {}).types || LIB_TYPES).slice(0, 3).map(function(t) {
       return '<option value="'+t.id+'">'+t.icon+' '+escHtml(t.label)+'</option>';
@@ -3077,6 +3081,19 @@ function homeQuickJoyBody(prefs) {
       + '<input class="input-field home-hq-input" id="flashLibProgress" placeholder="进度（如 30 或 30%）">'
       + '<input class="input-field home-hq-input" id="flashLibFeeling" placeholder="当下的感受" onkeydown="if(event.key===\'Enter\')flashLib()"></details>'
       + '<button class="btn-sm primary flash-record-btn" onclick="flashLib()">+ 记录 / 更新</button>';
+  }
+  if (active === 'listen') {
+    var listenTitles = ((state.library || {}).items || []).filter(function(i) { return libIsListenType(i.type) && i.status !== 'done'; })
+      .map(function(i) { return '<option value="'+escHtml(i.title)+'"></option>'; }).join('');
+    var listenTypes = ((state.library || {}).types || LIB_TYPES).filter(function(t) { return libIsListenType(t.id); })
+      .map(function(t) { return '<option value="'+t.id+'">'+t.icon+' '+escHtml(t.label)+'</option>'; }).join('');
+    return html + '<input class="input-field home-hq-input" id="flashListenTitle" list="flashListenTitles" placeholder="在听什么歌 / 播客…" onkeydown="if(event.key===\'Enter\')flashListen()">'
+      + '<datalist id="flashListenTitles">'+listenTitles+'</datalist>'
+      + '<select class="input-field home-hq-input" id="flashListenType">'+listenTypes+'</select>'
+      + '<details class="home-hq-details"><summary>时刻与感受（可选，可只记次数）</summary>'
+      + '<input class="input-field home-hq-input" id="flashListenMark" placeholder="时刻标记（如 3:45、第二段）">'
+      + '<input class="input-field home-hq-input" id="flashListenFeeling" placeholder="触动 / 启发，一句话" onkeydown="if(event.key===\'Enter\')flashListen()"></details>'
+      + '<button class="btn-sm primary flash-record-btn" onclick="flashListen()">+ 记录这次聆听</button>';
   }
   var rating = prefs.homeQuickPerfumeRating || '我可以';
   var ratings = [
@@ -3756,6 +3773,41 @@ function flashLib() {
   titleEl.value = ''; progEl.value = ''; feelEl.value = '';
   refreshHomeQuickPanel('flashLibTitle');
 }
+function flashListen() {
+  var titleEl = $('flashListenTitle'), typeEl = $('flashListenType'), markEl = $('flashListenMark'), feelEl = $('flashListenFeeling');
+  if (!titleEl) return;
+  var title = titleEl.value.trim();
+  if (!title) { toast('请填写歌名 / 播客名'); titleEl.focus(); return; }
+  if (!state.library) state.library = {};
+  if (!state.library.items) state.library.items = [];
+  var item = state.library.items.find(function(i) { return (i.title || '').trim() === title; });
+  var mark = markEl ? markEl.value.trim() : '';
+  var feeling = feelEl ? feelEl.value.trim() : '';
+  var stamp = today();
+  if (!item) {
+    item = {
+      id: 'lib' + Date.now(), title: title, type: typeEl ? typeEl.value : 'music',
+      status: 'doing', tags: [], rating: null, note: '', subtitle: '', year: '', link: '',
+      startDate: stamp, endDate: '', progress: 0, totalUnits: 0, progressUnit: 'minute', readUnits: 0,
+      excerpts: [], createdAt: stamp, logs: []
+    };
+    state.library.items.push(item);
+  }
+  if (item.status === 'wish') item.status = 'doing';
+  if (!item.startDate) item.startDate = stamp;
+  if (!item.logs) item.logs = [];
+  item.logs.push({ id: 'lg' + Date.now(), date: stamp, mark: mark, feeling: feeling });
+  var nth = item.logs.length;
+  pushTimelineEvent({
+    date: stamp, time: nowHM(), cat: 'activity', type: 'read',
+    label: '听《' + title + '》', icon: '🎧',
+    note: [mark, feeling].filter(Boolean).join(' · '),
+    refType: 'library', refId: item.id
+  });
+  saveData();
+  refreshHomeQuickPanel('flashListenTitle');
+  toast('🎧 已记录「' + title + '」第 ' + nth + ' 次');
+}
 function refreshMealQuickUI() {
   var n = (state.bar.meals || []).filter(function(m) { return m.date === today() && m.mealType !== 'water'; }).length;
   var ov = document.getElementById('ovMealVal');
@@ -4310,15 +4362,17 @@ function buildDiaryReviewIndex() {
     var d = ensureDay(c.date);
     if (d) d.conditions.push(c);
   });
-  // 图书馆项目的进度/感想日志按日期汇入，回顾里可点击跳回项目详情
+  // 书影音项目的进度/聆听日志按日期汇入，回顾里可点击跳回项目详情
   (state.library.items || []).forEach(function(it) {
-    (it.logs || []).forEach(function(g) {
+    var listen = typeof libIsListenType === 'function' && libIsListenType(it.type);
+    var logs = it.logs || [];
+    logs.forEach(function(g, gi) {
       if (!g || !g.date) return;
-      if (!g.feeling && g.progress == null) return;
+      if (!g.feeling && g.progress == null && !g.mark) return;
       var d = ensureDay(g.date);
       if (!d) return;
       var t = (typeof LIB_TYPES !== 'undefined' ? LIB_TYPES : []).find(function(x) { return x.id === it.type; });
-      d.libs.push({ itemId:it.id, title:it.title || '未命名', icon:t ? t.icon : '📌', progress:g.progress, feeling:g.feeling || '' });
+      d.libs.push({ itemId:it.id, title:it.title || '未命名', icon:t ? t.icon : '📌', progress:g.progress, mark:g.mark || '', nth: listen ? (gi + 1) : 0, listen:listen, feeling:g.feeling || '' });
     });
   });
   Object.keys(byDate).forEach(function(date) {
@@ -4660,7 +4714,7 @@ var JOURNAL_RECAP_TYPES = [
   { id:'note', label:'随手记' },
   { id:'journal', label:'手记' },
   { id:'condition', label:'身体' },
-  { id:'lib', label:'图书馆' }
+  { id:'lib', label:'书影音' }
 ];
 function diaryReviewDayHasType(day, type) {
   if (!day) return false;
@@ -4806,10 +4860,11 @@ function renderJournalRecapDay(day) {
   }
   if (showAll || journalRecapType === 'lib') {
     if (day.libs.length) {
-      html += '<div class="recap-section"><div class="recap-section-head"><span>📚 图书馆</span></div>';
+      html += '<div class="recap-section"><div class="recap-section-head"><span>📚 书影音</span></div>';
       day.libs.forEach(function(l) {
-        html += '<div class="recap-note-row" style="cursor:pointer;" title="打开图书馆详情" onclick="openLibDetail(\''+l.itemId+'\')">'
-          + '<span class="recap-note-time">'+l.icon+' '+(l.progress != null && l.progress !== '' ? l.progress+'%' : '')+'</span>'
+        var meta = l.listen ? ('第'+l.nth+'次'+(l.mark ? ' · '+l.mark : '')) : (l.progress != null && l.progress !== '' ? l.progress+'%' : '');
+        html += '<div class="recap-note-row" style="cursor:pointer;" title="打开书影音详情" onclick="openLibDetail(\''+l.itemId+'\')">'
+          + '<span class="recap-note-time">'+l.icon+' '+meta+'</span>'
           + '<div class="recap-note-content"><strong>'+escHtml(l.title)+'</strong>'+(l.feeling ? '<br>'+linkify(l.feeling) : '')+'</div>'
           + '</div>';
       });
@@ -9449,6 +9504,18 @@ var LIB_TYPES = state.library.types || [
   { id:'music', icon:'🎵', label:'音乐', isDefault:true }
 ];
 if (!state.library.types) { state.library.types = LIB_TYPES; }
+// 次数型（音乐/博客）：无百分比进度，以聆听次数 + 时刻标记记录
+function libIsListenType(t) { return t === 'music' || t === 'blog'; }
+function libIsListen(item) { return libIsListenType(item.type); }
+function libStatusOptions(item) {
+  return libIsListen(item)
+    ? [['wish','想听'],['doing','在听'],['done','听过']]
+    : [['wish','想看'],['doing','在看'],['done','已看完']];
+}
+function libStatusLabel(item) {
+  var hit = libStatusOptions(item).find(function(x) { return x[0] === item.status; });
+  return hit ? hit[1] : (item.status || '');
+}
 let libView = 'list';
 let libDetailId = null;
 let libFilterType = 'all';
@@ -9494,10 +9561,10 @@ function renderLibList(mod) {
       <div class="tabs lib-tabs" style="margin-bottom:6px;">
         <button class="tab-btn${libFilterType==='all'?' active':''}" onclick="setLibF('type','all')">全部 <span class="tab-count">${items.length}</span></button>
         ${LIB_TYPES.map(t => `<button class="tab-btn${libFilterType===t.id?' active':''}" onclick="setLibF('type','${t.id}')">${t.label} <span class="tab-count">${items.filter(i=>i.type===t.id).length}</span></button>`).join('')}
-        <button class="tab-btn" onclick="openCatManager({title:'管理图书馆类型',statePath:'library.types',format:'object',reRender:'library',refs:[{dataPath:'library.items',field:'type'}]})" style="font-size:14px;">⚙️</button>
+        <button class="tab-btn" onclick="openCatManager({title:'管理书影音类型',statePath:'library.types',format:'object',reRender:'library',refs:[{dataPath:'library.items',field:'type'}]})" style="font-size:14px;">⚙️</button>
       </div>
       <div class="lib-filter-row">
-        ${[['all','全部'],['doing','在看'],['wish','想看'],['done','已看']].map(([k,v]) => `<span class="tag-chip${libFilterStatus===k?' active':''}" onclick="setLibF('status','${k}')">${v}</span>`).join('')}
+        ${[['all','全部'],['doing','在看 · 在听'],['wish','想看 · 想听'],['done','已看 · 听过']].map(([k,v]) => `<span class="tag-chip${libFilterStatus===k?' active':''}" onclick="setLibF('status','${k}')">${v}</span>`).join('')}
         <span class="tag-chip${libTagsOpen?' active':''}" onclick="toggleLibTags()" style="margin-left:auto;">🏷 标签${libFilterTag!=='all'?' · '+escHtml(libFilterTag):''}</span>
       </div>
       ${libTagsOpen ? `<div class="tag-bar" style="margin-bottom:10px;">
@@ -9509,7 +9576,6 @@ function renderLibList(mod) {
         ${filtered.length === 0 ? '<div class="empty-state">暂无记录</div>' :
           filtered.map(item => {
             const ti = LIB_TYPES.find(t => t.id === item.type) || {icon:'📌',label:item.type};
-            const sl = {wish:'想看',doing:'在看',done:'已看'};
             return `
               <div class="card lib-item-card" onclick="openLibDetail('${item.id}')">
                 <div class="card-row">
@@ -9518,11 +9584,11 @@ function renderLibList(mod) {
                     <strong>${escHtml(item.title)}</strong>
                     ${item.link ? `<a class="lib-item-link" href="${escHtml(item.link)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开链接">🔗</a>` : ''}
                     ${item.subtitle ? `<div class="lib-item-sub">${escHtml(item.subtitle)}</div>` : ''}
-                    ${item.progress>0 ? `<div class="lib-item-bar"><div class="lib-item-bar-fill" style="width:${item.progress}%"></div></div>` : ''}
+                    ${!libIsListen(item) && item.progress>0 ? `<div class="lib-item-bar"><div class="lib-item-bar-fill" style="width:${item.progress}%"></div></div>` : ''}
                   </span>
-                  ${item.progress>0 ? `<span class="lib-item-pct">${item.progress}%</span>` : ''}
+                  ${libIsListen(item) ? `<span class="lib-item-pct">🔥 ${(item.logs||[]).length} 次</span>` : (item.progress>0 ? `<span class="lib-item-pct">${item.progress}%</span>` : '')}
                   ${(!item.tags || item.tags.length === 0) ? `<span class="lib-tag-hint">待补充标签</span>` : ''}
-                  <span class="card-tag ${item.status==='done'?'done':item.status==='doing'?'wip':''}">${sl[item.status]||item.status}</span>
+                  <span class="card-tag ${item.status==='done'?'done':item.status==='doing'?'wip':''}">${libStatusLabel(item)}</span>
                   ${item.serialStatus ? `<span class="card-tag ${item.serialStatus==='complete'?'done':'wip'}">${item.serialStatus==='complete'?'已完结':'连载中'}</span>` : ''}
                 </div>
               </div>`;
@@ -9621,12 +9687,14 @@ function autoSaveLibDetail() {
   item.rating = r>0 ? r : null;
   item.startDate = gv('detStartDate');
   item.endDate = gv('detEndDate');
-  item.totalUnits = parseInt(gv('detTotalUnits')) || 0;
-  item.readUnits = parseInt(gv('detReadUnits')) || 0;
-  item.progress = item.totalUnits > 0
-    ? Math.max(0, Math.min(100, Math.round(item.readUnits / item.totalUnits * 100)))
-    : Math.max(0, Math.min(100, item.readUnits));
-  item.progressUnit = gv('detProgressUnit') || 'page';
+  if (!libIsListen(item)) {
+    item.totalUnits = parseInt(gv('detTotalUnits')) || 0;
+    item.readUnits = parseInt(gv('detReadUnits')) || 0;
+    item.progress = item.totalUnits > 0
+      ? Math.max(0, Math.min(100, Math.round(item.readUnits / item.totalUnits * 100)))
+      : Math.max(0, Math.min(100, item.readUnits));
+    item.progressUnit = gv('detProgressUnit') || 'page';
+  }
   var newTags = [];
   var cs = document.querySelectorAll('#detTags .tag-chip.active');
   for (var i=0;i<cs.length;i++) { var ct=cs[i].textContent; if(ct!=='+ 新标签') newTags.push(ct); }
@@ -9636,6 +9704,18 @@ function autoSaveLibDetail() {
   saveData();
 }
 function closeLibDetail() { autoSaveLibDetail(); libDetailId = null; libView = 'list'; renderPage('library'); }
+function addListenLog(id) {
+  var item = (state.library.items||[]).find(function(i) { return i.id === id; });
+  if (!item) return;
+  var mark = (gv('detListenMark') || '').trim();
+  var feeling = (gv('detListenFeeling') || '').trim();
+  if (!mark && !feeling) { toast('标记时刻或写一句感受吧'); return; }
+  if (!item.logs) item.logs = [];
+  item.logs.push({ id: 'lg' + Date.now(), date: today(), mark: mark, feeling: feeling });
+  saveData();
+  renderPage('library');
+  toast('🎧 已记录第 ' + item.logs.length + ' 次聆听');
+}
 function renderLibDetail(mod) {
   var item = (state.library.items||[]).find(i => i.id === libDetailId);
   if (!item) { closeLibDetail(); return ''; }
@@ -9650,10 +9730,13 @@ function renderLibDetail(mod) {
     : (item.totalUnits > 0 ? Math.round((item.progress||0) / 100 * item.totalUnits) : (item.progress||0));
   var pct = item.totalUnits > 0 ? Math.round(readUnits / item.totalUnits * 100) : Math.round(item.progress||0);
   pct = Math.max(0, Math.min(100, pct));
-  var logsHtml = item.logs.slice().reverse().map(function(g) {
+  var isListen = libIsListen(item);
+  var logsHtml = item.logs.slice().reverse().map(function(g, ri) {
+    var nth = item.logs.length - ri;
     return '<div class="lib-log-row">'
       + '<span class="lib-log-date">'+(g.date||'')+'</span>'
-      + (g.progress != null ? '<span class="lib-log-pct">'+g.progress+'%</span>' : '')
+      + (isListen ? '<span class="lib-log-pct">#'+nth+'</span>' : (g.progress != null ? '<span class="lib-log-pct">'+g.progress+'%</span>' : ''))
+      + (isListen && g.mark ? '<span class="lib-log-text" style="color:var(--accent);flex-shrink:0;">⏱ '+escHtml(g.mark)+'</span>' : '')
       + (g.feeling ? '<span class="lib-log-text">'+escHtml(g.feeling)+'</span>' : '')
       + '</div>';
   }).join('');
@@ -9679,10 +9762,7 @@ function renderLibDetail(mod) {
         <input class="input-field" id="detLink" value="${escHtml(item.link||'')}" placeholder="链接/备注">
         <a class="lib-item-link" href="${escHtml(item.link||'')}" target="_blank" rel="noopener noreferrer" style="${item.link?'':'display:none;'}align-self:center;font-size:16px;margin-left:6px;" title="打开链接">🔗</a>
         <select class="input-field" id="detStatus" style="flex:0.4;">
-          <option value="wish" ${item.status==='wish'?'selected':''}>想看</option>
-          <option value="doing" ${item.status==='doing'?'selected':''}>在看</option>
-          <option value="done" ${item.status==='done'?'selected':''}>已看完</option>
-
+          ${libStatusOptions(item).map(o => `<option value="${o[0]}" ${item.status===o[0]?'selected':''}>${o[1]}</option>`).join('')}
         </select>
         <select class="input-field" id="detRating" style="flex:0.35;">
           <option value="0" ${!item.rating?'selected':''}>未评分</option>
@@ -9697,6 +9777,11 @@ function renderLibDetail(mod) {
           <option value="complete" ${item.serialStatus==='complete'?'selected':''}>已完结</option>
         </select>
       </div>
+      ${libIsListen(item) ? `
+      <div class="form-row" style="align-items:center;">
+        <span style="font-size:13px;">🔥 已听 <strong>${(item.logs||[]).length}</strong> 次</span>
+        ${item.startDate ? `<span style="font-size:12px;color:var(--muted);margin-left:auto;">首次 ${item.startDate}</span>` : ''}
+      </div>` : `
       <div class="lib-progress-row">
         <input class="input-field" id="detReadUnits" type="number" min="0" value="${readUnits||''}" placeholder="已看" oninput="updateLibPct()">
         <span style="color:var(--muted);">/</span>
@@ -9710,6 +9795,7 @@ function renderLibDetail(mod) {
         <span class="lib-pct-badge" id="detPctLabel">${pct}%</span>
       </div>
       <div class="progress-bar" style="margin:6px 0 2px;"><div class="progress-fill" id="detProgressBar" style="width:${pct}%"></div></div>
+      `}
       <div class="form-row" style="margin-top:6px;">
         <span style="font-size:12px;color:var(--muted);white-space:nowrap;">开始:</span>
         <input class="input-field" id="detStartDate" type="date" value="${item.startDate||''}">
@@ -9758,8 +9844,14 @@ function renderLibDetail(mod) {
         <span class="arrow">▾</span>
       </div>
       <div class="lib-fold" id="libFoldNote">
-        ${logsHtml ? `<div class="lib-log-list">${logsHtml}</div>` : '<div class="empty-state">还没有进度记录，可在首页「📚 在看记录」随手记一条</div>'}
-        <textarea class="input-field note-textarea" id="detNote" placeholder="整体读后感 / 笔记（支持多行）..." rows="4" style="margin-top:8px;">${escHtml(item.note||'')}</textarea>
+        ${logsHtml ? `<div class="lib-log-list">${logsHtml}</div>` : `<div class="empty-state">${isListen ? '还没有聆听记录，下面记下这一次，或用首页「🎧 在听」' : '还没有进度记录，可在首页「📚 在看」随手记一条'}</div>`}
+        ${isListen ? `
+        <div class="form-row" style="margin-top:8px;">
+          <input class="input-field" id="detListenMark" placeholder="时刻标记（3:45 / 第二段，可选）">
+          <input class="input-field" id="detListenFeeling" placeholder="这一次的触动 / 启发（回车保存）" onkeydown="if(event.key==='Enter')addListenLog('${item.id}')">
+          <button class="btn-sm primary" onclick="addListenLog('${item.id}')">+ 记录这次</button>
+        </div>` : ''}
+        <textarea class="input-field note-textarea" id="detNote" placeholder="${isListen ? '整体感受 / 笔记（支持多行）...' : '整体读后感 / 笔记（支持多行）...'}" rows="4" style="margin-top:8px;">${escHtml(item.note||'')}</textarea>
         <div class="auto-save-hint">✨ 输入完成后失焦即自动保存</div>
         <div class="form-row" style="margin-top:8px;">
           <button class="btn-sm" onclick="saveLibNote('${item.id}')">💾 立即保存笔记</button>
@@ -9799,12 +9891,14 @@ function saveLibDetail(id) {
   item.rating = r>0 ? r : null;
   item.startDate = gv('detStartDate');
   item.endDate = gv('detEndDate');
-  item.totalUnits = parseInt(gv('detTotalUnits')) || 0;
-  item.readUnits = parseInt(gv('detReadUnits')) || 0;
-  item.progress = item.totalUnits > 0
-    ? Math.max(0, Math.min(100, Math.round(item.readUnits / item.totalUnits * 100)))
-    : Math.max(0, Math.min(100, item.readUnits));
-  item.progressUnit = gv('detProgressUnit') || 'page';
+  if (!libIsListen(item)) {
+    item.totalUnits = parseInt(gv('detTotalUnits')) || 0;
+    item.readUnits = parseInt(gv('detReadUnits')) || 0;
+    item.progress = item.totalUnits > 0
+      ? Math.max(0, Math.min(100, Math.round(item.readUnits / item.totalUnits * 100)))
+      : Math.max(0, Math.min(100, item.readUnits));
+    item.progressUnit = gv('detProgressUnit') || 'page';
+  }
   item.tags = [];
   var cs = document.querySelectorAll('#detTags .tag-chip.active');
   for (var i=0;i<cs.length;i++) { var ct=cs[i].textContent; if(ct!=='+ 新标签') item.tags.push(ct); }
@@ -9873,7 +9967,7 @@ function saveEditExcerpt(itemId, excerptId) {
 
 // ─── TAG ───
 function addTag() {
-  openCatManager({title:'管理图书馆标签',statePath:'library.tags',format:'string',reRender:'library',refs:[{dataPath:'library.items',field:'tags',isArray:true}]});
+  openCatManager({title:'管理书影音标签',statePath:'library.tags',format:'string',reRender:'library',refs:[{dataPath:'library.items',field:'tags',isArray:true}]});
 }
 
 // ─── STATS ───
@@ -10159,7 +10253,7 @@ function renderLibCalendar(mod) {
 
       <div class="report-footer">
         <div class="report-footer-line"></div>
-        <div class="report-footer-text">${cy}.${String(cm).padStart(2,'0')} · 人生工作台图书馆</div>
+        <div class="report-footer-text">${cy}.${String(cm).padStart(2,'0')} · 人生工作台书影音</div>
       </div>
     </div>`;
 }
