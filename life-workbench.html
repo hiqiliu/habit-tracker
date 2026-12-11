@@ -1281,6 +1281,18 @@ textarea.input-field { resize:vertical; min-height:60px; }
 .home-anniversary[open] > summary::after { content:'▾'; }
 .home-ann-summary { margin-left:auto; font-size:11px; font-weight:400; color:var(--muted); }
 .home-ann-body { padding:0 12px 12px; }
+/* ─── 首页极简：一句话 + 回归卡片 + 折叠区 ─── */
+.home-capture-card { border:1px solid var(--accent); border-radius:var(--radius); background:var(--bg); padding:12px 14px; box-shadow:var(--shadow); }
+.home-capture-title { font-size:13px; font-weight:600; margin-bottom:8px; }
+.home-capture-hint { font-size:11px; color:var(--muted); margin-top:6px; }
+.home-return-card { border:1px solid var(--accent2); background:var(--accent-soft); border-radius:var(--radius); padding:12px 14px; margin-bottom:10px; }
+.home-return-title { font-size:14px; font-weight:600; margin-bottom:4px; }
+.home-return-text { font-size:12px; color:var(--muted); line-height:1.6; }
+.dash-more > summary { list-style:none; cursor:pointer; padding:12px 14px; border:1px dashed var(--rule); border-radius:var(--radius); color:var(--muted); font-size:13px; text-align:center; }
+.dash-more > summary::-webkit-details-marker { display:none; }
+.dash-more .dash-more-close { display:none; }
+.dash-more[open] .dash-more-close { display:inline; }
+.dash-more[open] .dash-more-open { display:none; }
 .home-quick-panel { display:flex; flex-direction:column; gap:8px; }
 .home-hq-group { overflow:hidden; border:1px solid var(--rule); border-radius:var(--radius); background:var(--bg); }
 .home-hq-group.open { border-color:var(--accent); box-shadow:var(--shadow); }
@@ -2111,6 +2123,7 @@ textarea.input-field { resize:vertical; min-height:60px; }
         <button class="theme-btn" onclick="setTheme('light')" id="themeLight" title="亮色">☀️</button>
         <button class="theme-btn" onclick="setTheme('dark')" id="themeDark" title="暗色">🌙</button>
       </div>
+      <button class="btn-export" onclick="openModuleManager()">⚙️ 模块显示</button>
       <button class="btn-export" onclick="exportData()">📤 导出数据</button>
       <label class="btn-import-label" for="importFile">📥 导入数据</label>
       <input type="file" id="importFile" accept=".json" onchange="importData(event)">
@@ -2313,6 +2326,9 @@ function runMigrations() {
   if (!state.bar) state.bar = { drinks: [], meals: [], perfumes: [] };
   if (!state.bar.meals) state.bar.meals = [];
   if (!state.bar.perfumes) state.bar.perfumes = [];
+  // 默认收起闲置模块（仅首次；用户恢复后不会再被重置）。数据保留，可在「模块显示」里放回
+  if (!state.appPrefs) state.appPrefs = {};
+  if (!Array.isArray(state.appPrefs.hiddenModules)) state.appPrefs.hiddenModules = ['finance'];
   migrateGymUnifiedTracking();
 }
 runMigrations();
@@ -2566,7 +2582,10 @@ function buildSidebar() {
       <span class="nav-label">主页</span>
     </button>
   `;
-  const moduleItems = state.modules.map((m, i) => `
+  const hiddenModules = (state.appPrefs || {}).hiddenModules || [];
+  const moduleItems = state.modules.map((m, i) => ({ m, i }))
+    .filter(x => hiddenModules.indexOf(x.m.id) < 0)
+    .map(({ m, i }) => `
     <button class="nav-item${currentPage === m.id ? ' active' : ''}" data-page="${m.id}" data-idx="${i}" draggable="true" onclick="navigate('${m.id}')"
       ondragstart="dragModule(event,${i})" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="dropModule(event,${i})">
       <span class="nav-icon">${m.icon}</span>
@@ -2781,6 +2800,19 @@ function renderDashboard() {
           <div class="dash-weekday" id="liveWeekday">${['星期日','星期一','星期二','星期三','星期四','星期五','星期六'][new Date().getDay()]}</div>
         </div>
       </section>
+      <section class="home-section home-capture-section">
+        ${renderReturnCard()}
+        <div class="home-capture-card">
+          <div class="home-capture-title">✍️ 今天一句</div>
+          <div class="form-row" style="margin-bottom:0;">
+            <input class="input-field" id="quickCaptureInp" placeholder="此刻想记下什么？一句话就好" onkeydown="if(event.key==='Enter')quickCapture()">
+            <button class="btn-sm primary" onclick="quickCapture()">记下</button>
+          </div>
+          <div class="home-capture-hint">不用完整、不用每天，想到就写 · 存入手账本的随手记</div>
+        </div>
+      </section>
+      <details class="dash-more home-section" id="dashMore">
+        <summary><span class="dash-more-open">▾ 展开问候 / 优先级 / 快捷输入</span><span class="dash-more-close">▴ 收起</span></summary>
       <section class="home-section home-welcome-section">
         <div class="home-greeting">${greeting}</div>
         <div class="quote-card">
@@ -2797,7 +2829,73 @@ function renderDashboard() {
         <div class="dash-section-title">⚡ 快捷输入</div>
         <div class="home-quick-panel" id="homeQuickPanel">${renderHomeQuickPanel()}</div>
       </section>
+      </details>
     </div>`;
+}
+
+// ─── 回归卡片：超过 3 天没记录时欢迎回来，不提醒补账、不显示连续中断 ───
+function lastRecordDate() {
+  var last = '';
+  function scan(list) {
+    (list || []).forEach(function(r) { if (r.date && r.date > last) last = r.date; });
+  }
+  scan(state.timeline);
+  scan(state.gratitude.entries);
+  scan(state.gym.workouts);
+  scan(state.bar.meals);
+  scan(state.closet.dailyOutfits);
+  scan(state.plan.todos);
+  return last;
+}
+function renderReturnCard() {
+  var last = lastRecordDate();
+  if (!last) return '';
+  var days = Math.floor((new Date(today()) - new Date(last)) / 86400000);
+  if (days < 3) return '';
+  return '<div class="home-return-card">'
+    + '<div class="home-return-title">👋 欢迎回来</div>'
+    + '<div class="home-return-text">'+days+' 天没记录了。不用补，也不用重新开始，写一句今天就好。</div>'
+    + '</div>';
+}
+function quickCapture() {
+  var inp = $('quickCaptureInp');
+  var v = inp ? inp.value.trim() : '';
+  if (!v) { if (inp) inp.focus(); return; }
+  flashPushTimeline(v);
+  saveData();
+  renderPage('dashboard');
+  toast('💬 已记入手账随手记');
+  var again = $('quickCaptureInp');
+  if (again) again.focus();
+}
+
+// ─── 侧栏模块显示管理：只隐藏入口，不删数据 ───
+function openModuleManager() {
+  var hidden = (state.appPrefs || {}).hiddenModules || [];
+  var old = document.getElementById('moduleManagerModal');
+  if (old) old.remove();
+  var m = document.createElement('div');
+  m.className = 'modal-overlay show'; m.id = 'moduleManagerModal';
+  m.innerHTML = '<div class="modal-box" style="max-width:360px;"><h3>⚙️ 侧栏模块</h3>'
+    + '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">不用的模块可以收起来，数据不会删除，随时能放回来。</div>'
+    + state.modules.map(function(mod) {
+        var off = hidden.indexOf(mod.id) >= 0;
+        return '<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:13px;">'
+          + '<span>'+mod.icon+' '+escHtml(mod.name)+'</span>'
+          + '<button class="btn-sm" style="margin-left:auto;" onclick="toggleModuleVisibility(\''+mod.id+'\')">'+(off ? '已隐藏 · 恢复' : '显示中 · 隐藏')+'</button></div>';
+      }).join('')
+    + '<div class="modal-actions"><button class="btn-sm primary" onclick="document.getElementById(\'moduleManagerModal\').remove()">完成</button></div></div>';
+  document.body.appendChild(m);
+  m.addEventListener('click', function(e) { if (e.target === m) m.remove(); });
+}
+function toggleModuleVisibility(id) {
+  var prefs = state.appPrefs || (state.appPrefs = {});
+  var hidden = prefs.hiddenModules || (prefs.hiddenModules = []);
+  var i = hidden.indexOf(id);
+  if (i >= 0) hidden.splice(i, 1); else hidden.push(id);
+  saveData();
+  buildSidebar();
+  openModuleManager();
 }
 
 // ─── 首页六组快捷输入：只重绘面板，保留展开组与子页签 ───
