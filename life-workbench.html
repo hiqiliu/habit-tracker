@@ -4278,7 +4278,7 @@ function buildDiaryReviewIndex() {
   var byDate = {}, noteKeys = {};
   function ensureDay(date) {
     if (!date) return null;
-    if (!byDate[date]) byDate[date] = { date:date, diaries:[], notes:[], journals:[], conditions:[] };
+    if (!byDate[date]) byDate[date] = { date:date, diaries:[], notes:[], journals:[], conditions:[], libs:[] };
     return byDate[date];
   }
   function addNote(date, note) {
@@ -4309,6 +4309,17 @@ function buildDiaryReviewIndex() {
   (state.gym.conditionLogs || []).forEach(function(c) {
     var d = ensureDay(c.date);
     if (d) d.conditions.push(c);
+  });
+  // 图书馆项目的进度/感想日志按日期汇入，回顾里可点击跳回项目详情
+  (state.library.items || []).forEach(function(it) {
+    (it.logs || []).forEach(function(g) {
+      if (!g || !g.date) return;
+      if (!g.feeling && g.progress == null) return;
+      var d = ensureDay(g.date);
+      if (!d) return;
+      var t = (typeof LIB_TYPES !== 'undefined' ? LIB_TYPES : []).find(function(x) { return x.id === it.type; });
+      d.libs.push({ itemId:it.id, title:it.title || '未命名', icon:t ? t.icon : '📌', progress:g.progress, feeling:g.feeling || '' });
+    });
   });
   Object.keys(byDate).forEach(function(date) {
     byDate[date].notes.sort(function(a, b) {
@@ -4648,7 +4659,8 @@ var JOURNAL_RECAP_TYPES = [
   { id:'diary', label:'日记' },
   { id:'note', label:'随手记' },
   { id:'journal', label:'手记' },
-  { id:'condition', label:'身体' }
+  { id:'condition', label:'身体' },
+  { id:'lib', label:'图书馆' }
 ];
 function diaryReviewDayHasType(day, type) {
   if (!day) return false;
@@ -4656,10 +4668,12 @@ function diaryReviewDayHasType(day, type) {
   var checkNote = type === 'all' || type === 'note';
   var checkJournal = type === 'all' || type === 'journal';
   var checkCondition = type === 'all' || type === 'condition';
+  var checkLib = type === 'all' || type === 'lib';
   return (checkDiary && day.diaries.some(function(e) { return !!diaryReviewDiaryText(e); }))
     || (checkCondition && day.conditions.some(function(c) { return !!diaryReviewConditionText(c); }))
     || (checkNote && day.notes.length > 0)
-    || (checkJournal && day.journals.some(function(e) { return !!(e.events || e.feelings || e.achievements); }));
+    || (checkJournal && day.journals.some(function(e) { return !!(e.events || e.feelings || e.achievements); }))
+    || (checkLib && day.libs.length > 0);
 }
 function diaryReviewDaySearchText(day, type) {
   var parts = [];
@@ -4674,6 +4688,9 @@ function diaryReviewDaySearchText(day, type) {
   }
   if (type === 'all' || type === 'journal') {
     day.journals.forEach(function(e) { parts.push(e.events || '', e.feelings || '', e.achievements || ''); });
+  }
+  if (type === 'all' || type === 'lib') {
+    day.libs.forEach(function(l) { parts.push(l.title, l.feeling || ''); });
   }
   return parts.join('\n').toLowerCase();
 }
@@ -4786,6 +4803,18 @@ function renderJournalRecapDay(day) {
         + recapTextLine('🏆', '成就：', e.achievements)
         + '</div>';
     });
+  }
+  if (showAll || journalRecapType === 'lib') {
+    if (day.libs.length) {
+      html += '<div class="recap-section"><div class="recap-section-head"><span>📚 图书馆</span></div>';
+      day.libs.forEach(function(l) {
+        html += '<div class="recap-note-row" style="cursor:pointer;" title="打开图书馆详情" onclick="openLibDetail(\''+l.itemId+'\')">'
+          + '<span class="recap-note-time">'+l.icon+' '+(l.progress != null && l.progress !== '' ? l.progress+'%' : '')+'</span>'
+          + '<div class="recap-note-content"><strong>'+escHtml(l.title)+'</strong>'+(l.feeling ? '<br>'+linkify(l.feeling) : '')+'</div>'
+          + '</div>';
+      });
+      html += '</div>';
+    }
   }
   return html + '</div>';
 }
