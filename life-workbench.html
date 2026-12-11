@@ -3085,8 +3085,10 @@ function homeQuickJoyBody(prefs) {
   if (active === 'listen') {
     var listenTitles = ((state.library || {}).items || []).filter(function(i) { return libIsListenType(i.type) && i.status !== 'done'; })
       .map(function(i) { return '<option value="'+escHtml(i.title)+'"></option>'; }).join('');
-    var listenTypes = ((state.library || {}).types || LIB_TYPES).filter(function(t) { return libIsListenType(t.id); })
-      .map(function(t) { return '<option value="'+t.id+'">'+t.icon+' '+escHtml(t.label)+'</option>'; }).join('');
+    var listenTypes = ['music','blog'].map(function(id) {
+      var t = ((state.library || {}).types || LIB_TYPES).find(function(x) { return x.id === id; }) || { id:id, icon:id==='music'?'🎵':'✍️', label:id==='music'?'音乐':'博客' };
+      return '<option value="'+t.id+'">'+t.icon+' '+escHtml(t.label)+'</option>';
+    }).join('');
     return html + '<input class="input-field home-hq-input" id="flashListenTitle" list="flashListenTitles" placeholder="在听什么歌 / 播客…" onkeydown="if(event.key===\'Enter\')flashListen()">'
       + '<datalist id="flashListenTitles">'+listenTitles+'</datalist>'
       + '<select class="input-field home-hq-input" id="flashListenType">'+listenTypes+'</select>'
@@ -4368,7 +4370,7 @@ function buildDiaryReviewIndex() {
     var logs = it.logs || [];
     logs.forEach(function(g, gi) {
       if (!g || !g.date) return;
-      if (!g.feeling && g.progress == null && !g.mark) return;
+      if (!listen && !g.feeling && g.progress == null && !g.mark) return;
       var d = ensureDay(g.date);
       if (!d) return;
       var t = (typeof LIB_TYPES !== 'undefined' ? LIB_TYPES : []).find(function(x) { return x.id === it.type; });
