@@ -1,68 +1,46 @@
-const CACHE_NAME = 'habit-tracker-v8';
+// 人生工作台离线缓存：有网时总是先取最新文件，断网才回退缓存。
+// 日常修改 life-workbench.html 无需改动本文件；仅当下方资源清单变化时才需要升级 CACHE 名。
+const CACHE = 'life-workbench-v1';
+const ASSETS = [
+  './life-workbench.html',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './apple-touch-icon.png'
+];
 
-// 安装：缓存所有资源
-self.addEventListener('install', event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME).then(cache => {
-            return cache.addAll([
-                './',
-                './habit-tracker.html',
-                './manifest.json',
-                './icon-192.png',
-                './icon-512.png',
-                './EXERCISE_SCHEDULE.js',
-                './ENGLISH_SCHEDULE.js',
-                './FINANCE_SCHEDULE.js',
-                './diary-db.js',
-                './bookshelf-db.js',
-                './points-db.js',
-                './food-db.js'
-            ]);
-        }).then(() => self.skipWaiting())
-    );
+self.addEventListener('install', function(e) {
+  e.waitUntil(
+    caches.open(CACHE).then(function(c) { return c.addAll(ASSETS); }).then(function() { return self.skipWaiting(); })
+  );
 });
 
-// 激活：清理旧缓存
-self.addEventListener('activate', event => {
-    event.waitUntil(
-        caches.keys().then(keys =>
-            Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-        ).then(() => self.clients.claim())
-    );
+self.addEventListener('activate', function(e) {
+  e.waitUntil(
+    caches.keys()
+      .then(function(keys) { return Promise.all(keys.filter(function(k) { return k !== CACHE; }).map(function(k) { return caches.delete(k); })); })
+      .then(function() { return self.clients.claim(); })
+  );
 });
 
-// 从缓存中查找 HTML 页面（宽松匹配）
-function findHtmlInCache(cache) {
-    return cache.keys().then(requests => {
-        for (const req of requests) {
-            if (req.url.includes('habit-tracker') && req.url.endsWith('.html')) {
-                return cache.match(req);
-            }
-        }
-        return null;
-    });
-}
-
-// 请求拦截：缓存优先，回退到网络
-self.addEventListener('fetch', event => {
-    if (event.request.method !== 'GET') return;
-
-    event.respondWith(
-        caches.match(event.request, { ignoreSearch: true }).then(cached => {
-            if (cached) return cached;
-            return fetch(event.request).then(resp => {
-                if (resp.ok) {
-                    const clone = resp.clone();
-                    caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
-                }
-                return resp;
-            }).catch(() => {
-                // 离线时，HTML 请求返回缓存的首页
-                const accept = event.request.headers.get('accept') || '';
-                if (accept.includes('text/html')) {
-                    return caches.open(CACHE_NAME).then(cache => findHtmlInCache(cache));
-                }
-            });
-        })
-    );
+self.addEventListener('fetch', function(e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  e.respondWith(
+    fetch(req).then(function(res) {
+      if (res && res.ok) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function(c) { c.put(req, copy); });
+      }
+      return res;
+    }).catch(function() {
+      return caches.match(req).then(function(hit) {
+        if (hit) return hit;
+        if (req.mode === 'navigate') return caches.match('./life-workbench.html');
+        return Response.error();
+      });
+    })
+  );
 });

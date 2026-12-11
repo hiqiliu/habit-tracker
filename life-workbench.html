@@ -8,12 +8,26 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>人生工作台</title>
+<meta name="theme-color" content="#8b9d83">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="工作台">
 <script>
 // Apply theme before render to avoid flash
 (function(){
   var t = localStorage.getItem('life_workbench_theme') || 'auto';
   document.documentElement.setAttribute('data-theme', t);
 })();
+</script>
+<script>
+// PWA：注册 Service Worker，联网优先取新版，断网时离线打开（不影响现有发布流程）
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('sw.js').catch(function() {});
+  });
+}
 </script>
 <style>
 :root {
