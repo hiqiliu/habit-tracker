@@ -2174,6 +2174,7 @@ textarea.input-field { resize:vertical; min-height:60px; }
 const STORAGE_KEY = 'life_workbench_data';
 const DEFAULT_MODULES = [
   { id:'review', icon:'📔', name:'手账本' },
+  { id:'diary', icon:'📝', name:'日记' },
   { id:'bar', icon:'⚡', name:'能量站' },
   { id:'library', icon:'📖', name:'书影音' },
   { id:'gym', icon:'💪', name:'健身房' },
@@ -2278,10 +2279,14 @@ function runMigrations() {
     if (!state.modules.find(function(m) { return m.id === 'review'; })) {
       state.modules.unshift({ id:'review', icon:'📔', name:'手账本' });
     }
+    if (!state.modules.find(function(m) { return m.id === 'diary'; })) {
+      var ri = state.modules.findIndex(function(m) { return m.id === 'review'; });
+      state.modules.splice(ri + 1, 0, { id:'diary', icon:'📝', name:'日记' });
+    }
   }
   // 菜单顺序（一次性）：主页-手账本-能量站-图书馆-健身房-学习桌-记账本
   if (state.modules && !state._navOrderV3) {
-    var navOrder = ['review','bar','library','gym','study','finance'];
+    var navOrder = ['review','diary','bar','library','gym','study','finance'];
     state.modules.sort(function(a, b) {
       var ia = navOrder.indexOf(a.id); if (ia < 0) ia = 99;
       var ib = navOrder.indexOf(b.id); if (ib < 0) ib = 99;
@@ -2623,6 +2628,7 @@ function navigate(pageId) {
   if (pageId === 'plan') { journalView = 'today'; diaryView = 'list'; pageId = 'review'; }
   if (pageId === 'habit') { journalView = 'habit'; diaryView = 'list'; pageId = 'review'; }
   if (pageId === 'soul') { journalView = 'today'; diaryView = 'detail'; diaryDetailDate = today(); pageId = 'review'; }
+  if (pageId === 'diary') { diaryView = 'list'; }
   currentPage = pageId;
   const app = $('app');
   const sidebar = $('sidebar');
@@ -2653,6 +2659,7 @@ function renderPage(pageId) {
     case 'plan': journalView = 'today'; main.innerHTML = renderReview(); break;
     case 'habit': journalView = 'habit'; diaryView = 'list'; main.innerHTML = renderReview(); break;
     case 'soul': main.innerHTML = renderReview(); break;
+    case 'diary': main.innerHTML = renderDiaryPage(); break;
     case 'study': main.innerHTML = renderStudy(); break;
     case 'gym': main.innerHTML = renderGym(); break;
     case 'library': main.innerHTML = renderLibrary(); break;
@@ -4571,8 +4578,7 @@ function renderReview() {
       + (dayViewOffset !== 0 ? '<button class="btn-sm" onclick="resetDayView()">回到今天</button>' : '')
       + '</div>';
     contentHtml = (dayViewOffset === 0 ? renderTodo() : '')
-      + renderJournalDay(dv)
-      + renderTodayDiary(dv);
+      + renderJournalDay(dv);
   } else if (journalView === 'habit') {
     navHtml = '';
     contentHtml = renderHabit();
@@ -4874,6 +4880,51 @@ function renderJournalRecapDay(day) {
     }
   }
   return html + '</div>';
+}
+
+// ─── 日记模块主页 ───
+function renderDiaryPage() {
+  if (diaryView === 'detail') {
+    if (!diaryDetailDate) diaryDetailDate = today();
+    var diaryMod = (state.modules || []).find(function(m) { return m.id === 'diary'; }) || { icon:'📝', name:'日记' };
+    return renderDiaryShell(diaryMod);
+  }
+  var entries = (state.gratitude.entries || []).slice().sort(function(a, b) { return b.date.localeCompare(a.date); });
+  var todayStr = today();
+  // 最近 7 天心情条
+  var moodStrip = '';
+  for (var i = 6; i >= 0; i--) {
+    var d = addDays(todayStr, -i);
+    var e = entries.find(function(x) { return x.date === d; });
+    var m = (e && e.mood) ? escHtml(e.mood) : '·';
+    var dm = d.slice(5);
+    moodStrip += '<div style="flex:1;text-align:center;font-size:12px;"><div style="font-size:20px;">' + m + '</div><div style="color:var(--muted);font-size:11px;margin-top:2px;">' + dm + '</div></div>';
+  }
+  // 历史列表
+  var listHtml = '';
+  if (entries.length === 0) {
+    listHtml = '<div class="empty-state">还没有日记，写下今天的感受吧</div>';
+  } else {
+    listHtml = entries.map(function(e) {
+      var moodLine = e.mood ? '<span style="margin-right:6px;">😊 ' + escHtml(e.mood) + '</span>' : '';
+      var joysLine = e.joys ? '<div style="font-size:12px;color:var(--ink);margin-top:4px;">✨ ' + escHtml(e.joys.length > 100 ? e.joys.slice(0,100)+'…' : e.joys) + '</div>' : '';
+      var improveLine = e.improve ? '<div style="font-size:12px;color:var(--muted);margin-top:2px;">🌱 ' + escHtml(e.improve.length > 100 ? e.improve.slice(0,100)+'…' : e.improve) + '</div>' : '';
+      var badge = e.date === todayStr ? '<span class="badge" style="margin-left:6px;">今天</span>' : '';
+      return '<div class="card" style="padding:10px 14px;cursor:pointer;" onclick="openDiaryDetail(\'' + e.date + '\')">'
+        + '<div style="font-size:13px;font-weight:600;color:var(--ink);">' + e.date + badge + moodLine + '</div>'
+        + joysLine + improveLine
+        + '</div>';
+    }).join('');
+  }
+  return '<div class="page active">'
+    + '<div class="module-title">📝 <span class="editable-title" ondblclick="editModule(\'diary\')">日记</span>'
+    + '<button class="edit-icon-btn" onclick="editModule(\'diary\')" title="编辑">✏️</button></div>'
+    + renderTodayDiary(todayStr)
+    + '<div class="section-title">🌈 最近心情</div>'
+    + '<div style="display:flex;gap:4px;padding:10px 4px;">' + moodStrip + '</div>'
+    + '<div class="section-title">📚 全部日记 (' + entries.length + ')</div>'
+    + listHtml
+    + '</div>';
 }
 
 function renderDiaryShell(mod) {
@@ -5686,7 +5737,7 @@ let diaryDetailDate = '';
 function closeDiaryDetail() {
   diaryView = 'list';
   diaryDetailDate = '';
-  renderPage('review');
+  renderPage('diary');
 }
 
 // ─── 日记数据迁移（感恩mood→level + 合并情绪数据）───
@@ -5736,7 +5787,7 @@ function migrateToDiary() {
 function openDiaryDetail(dateStr) {
   diaryDetailDate = dateStr;
   diaryView = 'detail';
-  renderPage('review');
+  renderPage('diary');
 }
 
 // ─── 日记详情页（两栏布局）───
@@ -5776,10 +5827,8 @@ function renderDiaryDetail() {
     +   '<span style="flex:1;text-align:center;font-weight:600;">'+dateStr+' '+weekday+(isToday?' · 今天':'')+'</span>'
     +   '<button class="btn-sm primary" onclick="saveDiaryDetail()">保存</button>'
     + '</div>'
-    + '<div class="diary-detail-grid">'
-    // 左栏：全天总结
-    + '<div class="diary-detail-left">'
-    +   '<div class="section-title" style="margin-top:0;">📋 全天总结</div>'
+    + '<div class="diary-detail-left" style="max-width:720px;margin:0 auto;">'
+    +   '<div class="section-title" style="margin-top:0;">📋 今日感受</div>'
     +   '<div style="margin-bottom:14px;">'
     +     '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--text);">😊 心情</label>'
     +     '<input class="input-field" id="detailMood" placeholder="今天心情如何..." style="width:100%;" value="'+escHtml(entry ? (entry.mood||'') : '')+'">'
@@ -5824,17 +5873,19 @@ function renderDiaryDetail() {
     +     '<textarea class="input-field" id="detailImprove" placeholder="可以改进的地方/明天想做的事..." rows="6" style="width:100%;resize:vertical;line-height:1.8;">'+escHtml(improve)+'</textarea>'
     +   '</div>'
     + '</div>'
-    // 右栏：时间轴
-    + '<div class="diary-detail-right">'
-    +   '<div class="section-title" style="margin-top:0;">⏰ 时间轴</div>'
-    +   '<div class="tl-add-row">'
-    +     '<input class="input-field" id="tlTimeInput" type="time" style="flex:0 0 90px;font-size:13px;" value="'+getCurrentTime()+'">'
-    +     '<input class="input-field" id="tlContentInput" placeholder="记录此刻的事件或感受..." style="flex:1;font-size:13px;" onkeydown="if(event.key===\'Enter\')addTimelineItem()">'
-    +     '<button class="btn-sm primary" onclick="addTimelineItem()" style="font-size:13px;">+ 添加</button>'
+    // 时间轴（次要，可折叠）
+    + '<details class="diary-timeline-toggle" style="max-width:720px;margin:16px auto 0;">'
+    +   '<summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);padding:8px 0;list-style:none;user-select:none;">⏰ 今日事件 · 时间轴（选填，点此展开）</summary>'
+    +   '<div class="diary-detail-right" style="margin-top:12px;">'
+    +     '<div class="section-title" style="margin-top:0;">⏰ 时间轴</div>'
+    +     '<div class="tl-add-row">'
+    +       '<input class="input-field" id="tlTimeInput" type="time" style="flex:0 0 90px;font-size:13px;" value="'+getCurrentTime()+'">'
+    +       '<input class="input-field" id="tlContentInput" placeholder="记录此刻的事件或感受..." style="flex:1;font-size:13px;" onkeydown="if(event.key===\'Enter\')addTimelineItem()">'
+    +       '<button class="btn-sm primary" onclick="addTimelineItem()" style="font-size:13px;">+ 添加</button>'
+    +     '</div>'
+    +     '<div class="timeline-container">' + timelineHtml + '</div>'
     +   '</div>'
-    +   '<div class="timeline-container">' + timelineHtml + '</div>'
-    + '</div>'
-    + '</div>'
+    + '</details>'
     + '<div style="text-align:center;padding:12px 0;">'
     +   (entry ? '<button class="btn-sm danger" onclick="deleteDiaryEntry()">删除这天日记</button>' : '')
     + '</div>'
@@ -7974,12 +8025,24 @@ function renderBodySummary() {
 }
 function renderGymBody(mod) {
   const bodyData = (state.gym.bodyData || []).slice(-20).reverse();
+  const condLogs = ((state.gym.conditionLogs) || []).slice().sort(function(a,b){ return b.date.localeCompare(a.date); }).slice(0, 14);
+  const condListHtml = condLogs.length === 0
+    ? '<div class="empty-state">暂无身体状态记录</div><div style="text-align:center;margin-bottom:8px;"><button class="btn-sm primary" onclick="openDiaryDetail(\''+today()+'\')">去日记里记录</button></div>'
+    : condLogs.map(function(c) {
+        return '<div class="card" style="padding:10px 14px;">'
+          + '<div class="card-row">'
+          + '<span class="card-content" style="font-size:13px;"><strong>'+c.date+'</strong> <span style="color:var(--muted);">'+escHtml(diaryReviewConditionText(c))+'</span></span>'
+          + '<button class="btn-sm" onclick="openDiaryDetail(\''+c.date+'\')">编辑</button>'
+          + '</div></div>';
+      }).join('');
   return `
     <div class="page active">
       <div class="detail-header">
         <button class="btn-sm" onclick="setGymView('overview')">← 返回</button>
         <span style="flex:1;text-align:center;font-weight:600;">📊 身体数据</span>
       </div>
+      <div class="section-title">🫀 身体状态（与日记同步）</div>
+      ${condListHtml}
       <div class="section-title">+ 新增记录</div>
       <div class="form-row">
         <input class="input-field" id="bodyDate" type="date" value="${today()}" style="flex:0.5;">
