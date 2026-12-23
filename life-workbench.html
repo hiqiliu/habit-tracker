@@ -2099,6 +2099,37 @@ textarea.input-field { resize:vertical; min-height:60px; }
   .jy-stat-card { min-width:70px; }
 }
 
+/* ─── 厨房 · 菜谱 ─── */
+.kit-filter { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+.recipe-card {
+  padding:12px 14px; border:1px solid var(--rule); border-radius:12px;
+  background:var(--bg2); margin-bottom:10px; cursor:pointer;
+}
+.recipe-card:hover { border-color:var(--accent); }
+.recipe-card-head { display:flex; align-items:center; gap:8px; }
+.recipe-emoji { font-size:22px; line-height:1; flex-shrink:0; }
+.recipe-name { font-size:15px; font-weight:600; color:var(--ink); flex:1; min-width:0; word-break:break-word; }
+.recipe-badge {
+  font-size:11px; padding:1px 7px; border-radius:999px; flex-shrink:0;
+  background:var(--bg); color:var(--muted); border:1px solid var(--rule);
+}
+.recipe-badge.st-want { background:#eef4ff; color:#3b6fd4; border-color:#cfe0ff; }
+.recipe-badge.st-tried { background:#fff7e8; color:#b8761a; border-color:#ffe3b0; }
+.recipe-badge.st-staple { background:#eafaf1; color:#1c8b4f; border-color:#c4ecd6; }
+.recipe-meta { font-size:12px; color:var(--muted); margin-top:6px; display:flex; flex-wrap:wrap; gap:10px; }
+.recipe-sec { margin-bottom:16px; }
+.recipe-sec-title { font-size:13px; font-weight:600; color:var(--ink); margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+.recipe-row { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+.recipe-step-no {
+  flex-shrink:0; width:22px; height:22px; border-radius:50%;
+  background:var(--accent); color:#fff; font-size:12px; font-weight:600;
+  display:flex; align-items:center; justify-content:center;
+}
+.recipe-row-del { flex-shrink:0; color:var(--muted); background:none; border:none; cursor:pointer; font-size:15px; padding:2px 4px; line-height:1; }
+.recipe-row-del:hover { color:var(--danger); }
+.recipe-cook-line { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--rule); font-size:13px; }
+.recipe-cook-line:last-child { border-bottom:none; }
+
 </style>
 </head>
 <body>
@@ -2176,6 +2207,7 @@ const DEFAULT_MODULES = [
   { id:'review', icon:'📔', name:'手账本' },
   { id:'diary', icon:'📝', name:'日记' },
   { id:'bar', icon:'⚡', name:'能量站' },
+  { id:'kitchen', icon:'🍳', name:'厨房' },
   { id:'library', icon:'📖', name:'书影音' },
   { id:'gym', icon:'💪', name:'健身房' },
   { id:'study', icon:'📚', name:'学习桌' },
@@ -2222,6 +2254,10 @@ const DEFAULT_DATA = {
   tips: { items:[], tags:[] },  // items: { id, title, content, source, category, tags:[], createdAt }
   closet: { wardrobe:[], outfits:[], dailyOutfits:[], scenes:['日常','网球','健身','瑜伽','跑步'] },
   bar: { drinks:[], meals:[], perfumes:[] },  // meals: { id, date, mealType, source, content, note }, perfumes: { id, name, brand, scent, topNotes, midNotes, baseNotes, channel, price, rating, notes, date }
+  kitchen: {
+    recipes: [],   // { id, name, emoji, category, status:'want'|'tried'|'staple', rating:'like'|'ok'|'dislike', servings, ingredients:[{name,amount,alt}], steps:[{text,minutes}], tips, source:{platform,author,link}, createdAt, updatedAt }
+    cooks: []      // { id, date, recipeId, recipeName, rating:'like'|'ok'|'dislike', note, mealId, createdAt }
+  },
   finance: { records:[], wishList:[], declutter:[] }
 };
 
@@ -2283,10 +2319,14 @@ function runMigrations() {
       var ri = state.modules.findIndex(function(m) { return m.id === 'review'; });
       state.modules.splice(ri + 1, 0, { id:'diary', icon:'📝', name:'日记' });
     }
+    if (!state.modules.find(function(m) { return m.id === 'kitchen'; })) {
+      var bi = state.modules.findIndex(function(m) { return m.id === 'bar'; });
+      state.modules.splice(bi < 0 ? state.modules.length : bi + 1, 0, { id:'kitchen', icon:'🍳', name:'厨房' });
+    }
   }
   // 菜单顺序（一次性）：主页-手账本-能量站-图书馆-健身房-学习桌-记账本
   if (state.modules && !state._navOrderV3) {
-    var navOrder = ['review','diary','bar','library','gym','study','finance'];
+    var navOrder = ['review','diary','bar','kitchen','library','gym','study','finance'];
     state.modules.sort(function(a, b) {
       var ia = navOrder.indexOf(a.id); if (ia < 0) ia = 99;
       var ib = navOrder.indexOf(b.id); if (ib < 0) ib = 99;
@@ -2629,6 +2669,7 @@ function navigate(pageId) {
   if (pageId === 'habit') { journalView = 'habit'; diaryView = 'list'; pageId = 'review'; }
   if (pageId === 'soul') { journalView = 'today'; diaryView = 'detail'; diaryDetailDate = today(); pageId = 'review'; }
   if (pageId === 'diary') { diaryView = 'list'; }
+  if (pageId === 'kitchen') { kitchenSubView = 'recipes'; kitchenDetailId = null; }
   currentPage = pageId;
   const app = $('app');
   const sidebar = $('sidebar');
@@ -2665,6 +2706,7 @@ function renderPage(pageId) {
     case 'library': main.innerHTML = renderLibrary(); break;
     case 'closet': main.innerHTML = renderCloset(); break;
     case 'bar': main.innerHTML = renderBar(); break;
+    case 'kitchen': main.innerHTML = renderKitchen(); break;
     case 'finance': main.innerHTML = renderFinance(); break;
     case 'tips': main.innerHTML = renderTips(); break;
   }
@@ -11133,6 +11175,501 @@ let closetSubView = 'overview'; // 'overview' | 'lookbook' | 'items' | 'outfits'
 var closetItemFilter = { kind:'', cat:'', brand:'', wear:'' };
 var closetOutfitFilter = { occasion:'', kind:'' };
 var closetDailyFilter = { kind:'' };
+// ═══════════════════════════════════════
+// 厨房 · 我的菜谱（SOP）
+// ═══════════════════════════════════════
+var kitchenSubView = 'recipes';   // 'recipes' | 'pick' | 'detail'
+var kitchenDetailId = null;
+var kitchenFilterStatus = 'all';
+var kitchenFilterCat = 'all';
+
+var RECIPE_CATS = ['荤菜','素菜','汤','主食','早餐','甜品','饮品','其他'];
+var RECIPE_STATUS = [
+  { key:'want',   label:'想试',   icon:'🌱' },
+  { key:'tried',  label:'试过',   icon:'🍳' },
+  { key:'staple', label:'拿手菜', icon:'⭐' }
+];
+var RECIPE_RATINGS = [
+  { key:'like',    label:'喜欢',   icon:'😋' },
+  { key:'ok',      label:'一般',   icon:'😐' },
+  { key:'dislike', label:'不喜欢', icon:'😕' }
+];
+function recipeStatusMeta(k) {
+  for (var i = 0; i < RECIPE_STATUS.length; i++) if (RECIPE_STATUS[i].key === k) return RECIPE_STATUS[i];
+  return null;
+}
+function recipeRatingMeta(k) {
+  for (var i = 0; i < RECIPE_RATINGS.length; i++) if (RECIPE_RATINGS[i].key === k) return RECIPE_RATINGS[i];
+  return null;
+}
+function kitchenRecipes() { return (state.kitchen && state.kitchen.recipes) || []; }
+function kitchenCooks() { return (state.kitchen && state.kitchen.cooks) || []; }
+function findRecipe(id) {
+  return kitchenRecipes().find(function(r) { return r.id === id; }) || null;
+}
+function recipeCookStats(id) {
+  var cs = kitchenCooks().filter(function(c) { return c.recipeId === id; });
+  var dates = cs.map(function(c) { return c.date; }).sort();
+  return {
+    count: cs.length,
+    last: dates.length ? dates[dates.length - 1] : '',
+    cooks: cs.slice().sort(function(a, b) { return (b.date || '').localeCompare(a.date || ''); })
+  };
+}
+
+function setKitchenSub(v) { kitchenSubView = v; renderPage('kitchen'); }
+function setRecipeFilter(kind, val) {
+  if (kind === 'status') kitchenFilterStatus = val;
+  else kitchenFilterCat = val;
+  renderPage('kitchen');
+}
+
+function renderKitchen() {
+  var mod = state.modules.find(function(m) { return m.id === 'kitchen'; }) || { icon:'🍳', name:'厨房' };
+  if (kitchenSubView === 'detail') return renderRecipeDetail(mod);
+  var toggleHtml = '<div class="journal-view-toggle" style="margin-bottom:14px;">'
+    + '<button class="jvt-btn' + (kitchenSubView === 'recipes' ? ' active' : '') + '" onclick="setKitchenSub(\'recipes\')">📖 我的菜谱</button>'
+    + '<button class="jvt-btn' + (kitchenSubView === 'pick' ? ' active' : '') + '" onclick="setKitchenSub(\'pick\')">🎲 今天做什么</button>'
+    + '</div>';
+  var contentHtml = kitchenSubView === 'pick' ? renderKitchenPick() : renderRecipeList();
+  return '<div class="page active">'
+    + '<div class="module-title">'
+    +   mod.icon + ' <span class="editable-title" ondblclick="editModule(\'kitchen\')">' + mod.name + '</span>'
+    +   '<button class="edit-icon-btn" onclick="editModule(\'kitchen\')" title="编辑">✏️</button>'
+    + '</div>'
+    + toggleHtml + contentHtml
+    + '</div>';
+}
+
+function renderRecipeList() {
+  var all = kitchenRecipes();
+  if (all.length === 0) {
+    return '<div class="empty-state">菜谱库是空的。先记下几个想做的菜，来源和博主可以先不填~</div>'
+      + '<div style="text-align:center;"><button class="btn-sm primary" onclick="openRecipeDetail(\'new\')">＋ 新增菜谱</button></div>';
+  }
+  var stapleN = all.filter(function(r) { return r.status === 'staple'; }).length;
+  var wantN = all.filter(function(r) { return r.status === 'want'; }).length;
+
+  var list = all.filter(function(r) {
+    if (kitchenFilterStatus !== 'all' && r.status !== kitchenFilterStatus) return false;
+    if (kitchenFilterCat !== 'all' && r.category !== kitchenFilterCat) return false;
+    return true;
+  });
+  var statOrder = { staple:0, tried:1, want:2 };
+  list.sort(function(a, b) {
+    var oa = statOrder[a.status] === undefined ? 3 : statOrder[a.status];
+    var ob = statOrder[b.status] === undefined ? 3 : statOrder[b.status];
+    if (oa !== ob) return oa - ob;
+    var la = recipeCookStats(a.id).last || '';
+    var lb = recipeCookStats(b.id).last || '';
+    if (la !== lb) return lb.localeCompare(la);
+    return (a.name || '').localeCompare(b.name || '', 'zh-CN');
+  });
+
+  var statusChips = '<span class="tag-chip' + (kitchenFilterStatus === 'all' ? ' active' : '') + '" onclick="setRecipeFilter(\'status\',\'all\')">全部 ' + all.length + '</span>'
+    + RECIPE_STATUS.map(function(s) {
+        var n = all.filter(function(r) { return r.status === s.key; }).length;
+        return '<span class="tag-chip' + (kitchenFilterStatus === s.key ? ' active' : '') + '" onclick="setRecipeFilter(\'status\',\'' + s.key + '\')">' + s.icon + ' ' + s.label + (n ? ' ' + n : '') + '</span>';
+      }).join('');
+
+  var usedCats = RECIPE_CATS.filter(function(c) { return all.some(function(r) { return r.category === c; }); });
+  var catChips = usedCats.length > 1
+    ? '<div class="kit-filter"><span class="tag-chip' + (kitchenFilterCat === 'all' ? ' active' : '') + '" onclick="setRecipeFilter(\'cat\',\'all\')">全部类型</span>'
+      + usedCats.map(function(c) {
+          return '<span class="tag-chip' + (kitchenFilterCat === c ? ' active' : '') + '" onclick="setRecipeFilter(\'cat\',\'' + c + '\')">' + c + '</span>';
+        }).join('') + '</div>'
+    : '';
+
+  var cards = list.length === 0
+    ? '<div class="empty-state" style="padding:18px;">这个筛选下没有菜谱</div>'
+    : list.map(function(r) {
+        var st = recipeStatusMeta(r.status);
+        var rt = recipeRatingMeta(r.rating);
+        var cs = recipeCookStats(r.id);
+        var meta = [];
+        if (r.category) meta.push(r.category);
+        meta.push(cs.count ? '做过 ' + cs.count + ' 次' : '还没做过');
+        if (cs.last) meta.push('上次 ' + cs.last.slice(5));
+        if (r.servings) meta.push(r.servings + ' 人份');
+        return '<div class="recipe-card" onclick="openRecipeDetail(\'' + r.id + '\')">'
+          + '<div class="recipe-card-head">'
+          +   '<span class="recipe-emoji">' + (r.emoji || '🍽️') + '</span>'
+          +   '<span class="recipe-name">' + escHtml(r.name || '未命名') + '</span>'
+          +   (rt ? '<span class="recipe-badge">' + rt.icon + ' ' + rt.label + '</span>' : '')
+          +   (st ? '<span class="recipe-badge st-' + st.key + '">' + st.icon + ' ' + st.label + '</span>' : '')
+          + '</div>'
+          + '<div class="recipe-meta">' + meta.map(function(m) { return '<span>' + escHtml(m) + '</span>'; }).join('') + '</div>'
+          + '</div>';
+      }).join('');
+
+  return '<div class="meal-week-stats" style="margin-bottom:12px;">'
+    +   '<span>共 <b>' + all.length + '</b> 个菜谱</span>'
+    +   '<span>⭐ 拿手菜 <b>' + stapleN + '</b></span>'
+    +   '<span>🌱 想试 <b>' + wantN + '</b></span>'
+    + '</div>'
+    + '<div class="kit-filter">' + statusChips + '</div>'
+    + catChips
+    + '<div style="margin-bottom:12px;"><button class="btn-sm primary" onclick="openRecipeDetail(\'new\')">＋ 新增菜谱</button></div>'
+    + cards;
+}
+
+function renderKitchenPick() {
+  var pool = kitchenRecipes();
+  if (pool.length === 0) {
+    return '<div class="empty-state">还没有菜谱可以挑，先记几个想做的菜吧~</div>'
+      + '<div style="text-align:center;"><button class="btn-sm primary" onclick="openRecipeDetail(\'new\')">＋ 新增菜谱</button></div>';
+  }
+  var staple = pool.filter(function(r) { return r.status === 'staple'; });
+  var want = pool.filter(function(r) { return r.status === 'want'; });
+  var curR = window.__kitchenPick ? pool.filter(function(r) { return r.id === window.__kitchenPick; })[0] : null;
+  if (!curR) {
+    var basePool = staple.length ? staple : pool;
+    curR = basePool[Math.floor(Math.random() * basePool.length)];
+    window.__kitchenPick = curR.id;
+  }
+  var cs = recipeCookStats(curR.id);
+  var rt = recipeRatingMeta(curR.rating);
+  var hero = '<div class="recipe-card" style="text-align:center;padding:22px 16px;cursor:default;">'
+    + '<div style="font-size:44px;line-height:1;">' + (curR.emoji || '🍽️') + '</div>'
+    + '<div style="font-size:18px;font-weight:700;color:var(--ink);margin-top:10px;">' + escHtml(curR.name || '') + '</div>'
+    + '<div class="recipe-meta" style="justify-content:center;margin-top:8px;">'
+    +   (rt ? '<span>' + rt.icon + ' ' + rt.label + '</span>' : '')
+    +   '<span>' + (cs.count ? '做过 ' + cs.count + ' 次' : '还没做过') + '</span>'
+    +   (curR.servings ? '<span>' + escHtml(curR.servings) + ' 人份</span>' : '')
+    +   (curR.category ? '<span>' + escHtml(curR.category) + '</span>' : '')
+    + '</div>'
+    + '<div style="display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap;">'
+    +   '<button class="btn-sm primary" onclick="openCookModal(\'' + curR.id + '\')">🍳 今天就做这个</button>'
+    +   '<button class="btn-sm" onclick="shuffleKitchenPick()">🎲 换一个</button>'
+    +   '<button class="btn-sm" onclick="openRecipeDetail(\'' + curR.id + '\')">📖 看做法</button>'
+    + '</div></div>';
+  var wantHtml = '';
+  if (want.length) {
+    wantHtml = '<div class="section-title">🌱 还没试过的</div>'
+      + want.slice(0, 6).map(function(r) {
+          return '<div class="recipe-card" style="margin-bottom:8px;" onclick="openRecipeDetail(\'' + r.id + '\')">'
+            + '<div class="recipe-card-head">'
+            +   '<span class="recipe-emoji">' + (r.emoji || '🍽️') + '</span>'
+            +   '<span class="recipe-name">' + escHtml(r.name || '') + '</span>'
+            +   (r.category ? '<span class="recipe-badge">' + r.category + '</span>' : '')
+            + '</div></div>';
+        }).join('');
+  }
+  return hero + wantHtml;
+}
+function shuffleKitchenPick() { window.__kitchenPick = null; renderPage('kitchen'); }
+
+function openRecipeDetail(id) {
+  kitchenDetailId = id || 'new';
+  kitchenSubView = 'detail';
+  renderPage('kitchen');
+}
+function closeRecipeDetail() {
+  kitchenSubView = 'recipes';
+  kitchenDetailId = null;
+  renderPage('kitchen');
+}
+function openRecipeFromMeal(id) {
+  kitchenDetailId = id;
+  kitchenSubView = 'detail';
+  currentPage = 'kitchen';
+  buildSidebar();
+  renderPage('kitchen');
+}
+
+function recipeIngRowHtml(g) {
+  g = g || {};
+  return '<div class="recipe-row" data-ing>'
+    + '<input class="input-field" data-f="name" placeholder="食材" style="flex:1.2;font-size:13px;" value="' + escHtml(g.name || '') + '">'
+    + '<input class="input-field" data-f="amount" placeholder="用量" style="flex:0.7;font-size:13px;" value="' + escHtml(g.amount || '') + '">'
+    + '<input class="input-field" data-f="alt" placeholder="家里没有就用…" style="flex:1;font-size:13px;" value="' + escHtml(g.alt || '') + '">'
+    + '<button class="recipe-row-del" onclick="this.parentNode.remove();" title="删除">✕</button>'
+    + '</div>';
+}
+function recipeStepRowHtml(st, idx) {
+  st = st || {};
+  return '<div class="recipe-row" data-step>'
+    + '<span class="recipe-step-no">' + (idx || 1) + '</span>'
+    + '<input class="input-field" data-f="text" placeholder="这一步做什么" style="flex:1;font-size:13px;" value="' + escHtml(st.text || '') + '">'
+    + '<input class="input-field" data-f="minutes" type="number" placeholder="分钟" style="flex:0 0 72px;font-size:13px;" value="' + escHtml(st.minutes || '') + '">'
+    + '<button class="recipe-row-del" onclick="this.parentNode.remove();renumberRecipeSteps();" title="删除">✕</button>'
+    + '</div>';
+}
+function addIngredientRow() {
+  var box = $('recipeIngredients');
+  if (box) box.insertAdjacentHTML('beforeend', recipeIngRowHtml());
+}
+function addStepRow() {
+  var box = $('recipeSteps');
+  if (!box) return;
+  var n = box.querySelectorAll('[data-step]').length + 1;
+  box.insertAdjacentHTML('beforeend', recipeStepRowHtml(null, n));
+}
+function renumberRecipeSteps() {
+  var box = $('recipeSteps');
+  if (!box) return;
+  var nodes = box.querySelectorAll('[data-step] .recipe-step-no');
+  for (var i = 0; i < nodes.length; i++) nodes[i].textContent = i + 1;
+}
+
+function renderRecipeDetail(mod) {
+  var isNew = !kitchenDetailId || kitchenDetailId === 'new';
+  var r = isNew ? null : findRecipe(kitchenDetailId);
+  if (!isNew && !r) { kitchenSubView = 'recipes'; kitchenDetailId = null; return renderKitchen(); }
+
+  var src = (r && r.source) || {};
+  var ings = (r && r.ingredients) || [];
+  var steps = (r && r.steps) || [];
+  var cs = isNew ? { count:0, last:'', cooks:[] } : recipeCookStats(r.id);
+
+  var catOpts = '<option value=""' + (!r || !r.category ? ' selected' : '') + '>未分类</option>'
+    + RECIPE_CATS.map(function(c) { return '<option value="' + c + '"' + (r && r.category === c ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+  var statOpts = RECIPE_STATUS.map(function(s) {
+    var cur = r ? (r.status || 'want') : 'want';
+    return '<option value="' + s.key + '"' + (cur === s.key ? ' selected' : '') + '>' + s.icon + ' ' + s.label + '</option>';
+  }).join('');
+  var rateOpts = '<option value=""' + (!r || !r.rating ? ' selected' : '') + '>未评价</option>'
+    + RECIPE_RATINGS.map(function(x) { return '<option value="' + x.key + '"' + (r && r.rating === x.key ? ' selected' : '') + '>' + x.icon + ' ' + x.label + '</option>'; }).join('');
+
+  var ingRows = ings.length ? ings.map(recipeIngRowHtml).join('') : recipeIngRowHtml();
+  var stepRows = steps.length ? steps.map(function(s, i) { return recipeStepRowHtml(s, i + 1); }).join('') : recipeStepRowHtml(null, 1);
+
+  var historyHtml = cs.cooks.length === 0
+    ? '<div class="empty-state" style="padding:12px;">还没做过这个菜</div>'
+    : cs.cooks.slice(0, 10).map(function(c) {
+        var rm = recipeRatingMeta(c.rating);
+        return '<div class="recipe-cook-line">'
+          + '<span style="flex-shrink:0;color:var(--muted);">' + c.date.slice(5) + '</span>'
+          + '<span style="flex-shrink:0;">' + (rm ? rm.icon : '·') + '</span>'
+          + '<span style="flex:1;min-width:0;color:var(--ink);word-break:break-word;">' + (c.note ? escHtml(c.note) : '<span style="color:var(--muted);">（无备注）</span>') + '</span>'
+          + '</div>';
+      }).join('');
+
+  return '<div class="page active">'
+    + '<div class="detail-header">'
+    +   '<button class="btn-sm" onclick="closeRecipeDetail()">← 返回</button>'
+    +   '<span style="flex:1;text-align:center;font-weight:600;">' + (isNew ? '🍳 新增菜谱' : '✏️ 我的 SOP') + '</span>'
+    +   '<button class="btn-sm primary" onclick="saveRecipe()">保存</button>'
+    + '</div>'
+    // 基础信息
+    + '<div class="recipe-sec">'
+    +   '<div class="form-row" style="margin-bottom:8px;">'
+    +     '<input class="input-field" id="recipeEmoji" placeholder="🍳" value="' + escHtml(r ? (r.emoji || '') : '') + '" style="flex:0 0 64px;text-align:center;font-size:18px;">'
+    +     '<input class="input-field" id="recipeName" placeholder="菜名，如：番茄炒蛋" value="' + escHtml(r ? (r.name || '') : '') + '" style="flex:1;font-weight:600;">'
+    +   '</div>'
+    +   '<div class="form-row" style="margin-bottom:8px;flex-wrap:wrap;">'
+    +     '<select class="input-field" id="recipeCat" style="flex:1;min-width:96px;">' + catOpts + '</select>'
+    +     '<select class="input-field" id="recipeStatus" style="flex:1;min-width:96px;">' + statOpts + '</select>'
+    +     '<select class="input-field" id="recipeRating" style="flex:1;min-width:96px;">' + rateOpts + '</select>'
+    +     '<input class="input-field" id="recipeServings" type="number" placeholder="几人份" value="' + escHtml(r ? (r.servings || '') : '') + '" style="flex:0 0 88px;">'
+    +   '</div>'
+    + '</div>'
+    // 食材
+    + '<div class="recipe-sec">'
+    +   '<div class="recipe-sec-title">🧺 食材清单 <span style="font-weight:400;font-size:11px;color:var(--muted);">（按我家实际情况写，替代品填第三格）</span></div>'
+    +   '<div id="recipeIngredients">' + ingRows + '</div>'
+    +   '<button class="btn-sm" style="margin-top:2px;" onclick="addIngredientRow()">＋ 加一行食材</button>'
+    + '</div>'
+    // 步骤
+    + '<div class="recipe-sec">'
+    +   '<div class="recipe-sec-title">👩‍🍳 步骤</div>'
+    +   '<div id="recipeSteps">' + stepRows + '</div>'
+    +   '<button class="btn-sm" style="margin-top:2px;" onclick="addStepRow()">＋ 加一步</button>'
+    + '</div>'
+    // 要点
+    + '<div class="recipe-sec">'
+    +   '<div class="recipe-sec-title">💡 关键要点 / 失败教训</div>'
+    +   '<textarea class="input-field" id="recipeTips" rows="4" placeholder="比如：火不能太大，蛋要最后放…" style="width:100%;resize:vertical;line-height:1.8;">' + escHtml(r ? (r.tips || '') : '') + '</textarea>'
+    + '</div>'
+    // 来源
+    + '<details class="recipe-sec" style="border:1px solid var(--rule);border-radius:10px;padding:10px 12px;">'
+    +   '<summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--muted);list-style:none;user-select:none;">🔗 来源溯源（选填，点此展开）</summary>'
+    +   '<div style="margin-top:10px;">'
+    +     '<div class="form-row" style="margin-bottom:8px;">'
+    +       '<input class="input-field" id="recipeSrcPlatform" placeholder="平台，如 小红书/B站" value="' + escHtml(src.platform || '') + '" style="flex:1;">'
+    +       '<input class="input-field" id="recipeSrcAuthor" placeholder="博主 / 谁教的" value="' + escHtml(src.author || '') + '" style="flex:1;">'
+    +     '</div>'
+    +     '<input class="input-field" id="recipeSrcLink" placeholder="原链接（可粘贴，方便回头查）" value="' + escHtml(src.link || '') + '" style="width:100%;">'
+    +   '</div>'
+    + '</details>'
+    // 烹饪历史
+    + (isNew ? '' : '<div class="recipe-sec"><div class="recipe-sec-title">📅 做过的记录' + (cs.count ? '（' + cs.count + ' 次）' : '') + '</div>' + historyHtml + '</div>')
+    // 操作
+    + '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px 0 20px;">'
+    +   (isNew ? '' : '<button class="btn-sm primary" onclick="openCookModal(\'' + r.id + '\')">🍳 今天做了</button>')
+    +   (isNew ? '' : '<button class="btn-sm danger" onclick="deleteRecipe(\'' + r.id + '\')">删除菜谱</button>')
+    + '</div>'
+    + '</div>';
+}
+
+function saveRecipe() {
+  var nameEl = $('recipeName');
+  var name = nameEl ? nameEl.value.trim() : '';
+  if (!name) { toast('先填菜名'); return; }
+
+  var ings = [];
+  document.querySelectorAll('#recipeIngredients [data-ing]').forEach(function(row) {
+    var n = (row.querySelector('[data-f="name"]') || {}).value || '';
+    var a = (row.querySelector('[data-f="amount"]') || {}).value || '';
+    var al = (row.querySelector('[data-f="alt"]') || {}).value || '';
+    n = n.trim(); a = a.trim(); al = al.trim();
+    if (n || a || al) ings.push({ name:n, amount:a, alt:al });
+  });
+  var steps = [];
+  document.querySelectorAll('#recipeSteps [data-step]').forEach(function(row) {
+    var t = (row.querySelector('[data-f="text"]') || {}).value || '';
+    var m = (row.querySelector('[data-f="minutes"]') || {}).value || '';
+    t = t.trim(); m = String(m).trim();
+    if (t) steps.push({ text:t, minutes:m });
+  });
+
+  if (!state.kitchen) state.kitchen = { recipes:[], cooks:[] };
+  if (!state.kitchen.recipes) state.kitchen.recipes = [];
+
+  var payload = {
+    name: name,
+    emoji: ($('recipeEmoji') ? $('recipeEmoji').value.trim() : '') || '🍽️',
+    category: $('recipeCat') ? $('recipeCat').value : '',
+    status: $('recipeStatus') ? $('recipeStatus').value : 'want',
+    rating: $('recipeRating') ? $('recipeRating').value : '',
+    servings: $('recipeServings') ? $('recipeServings').value.trim() : '',
+    ingredients: ings,
+    steps: steps,
+    tips: $('recipeTips') ? $('recipeTips').value.trim() : '',
+    source: {
+      platform: $('recipeSrcPlatform') ? $('recipeSrcPlatform').value.trim() : '',
+      author: $('recipeSrcAuthor') ? $('recipeSrcAuthor').value.trim() : '',
+      link: $('recipeSrcLink') ? $('recipeSrcLink').value.trim() : ''
+    },
+    updatedAt: new Date().toISOString()
+  };
+
+  var isNew = !kitchenDetailId || kitchenDetailId === 'new';
+  if (isNew) {
+    payload.id = 'rc' + Date.now();
+    payload.createdAt = payload.updatedAt;
+    state.kitchen.recipes.push(payload);
+    kitchenDetailId = payload.id;
+    toast('菜谱已保存 🍳');
+  } else {
+    var r = findRecipe(kitchenDetailId);
+    if (!r) { toast('菜谱不存在'); return; }
+    Object.keys(payload).forEach(function(k) { r[k] = payload[k]; });
+    toast('菜谱已更新');
+  }
+  saveData();
+  renderPage('kitchen');
+}
+
+function deleteRecipe(id) {
+  if (!confirm('删除这个菜谱？相关的烹饪记录也会一起删掉。')) return;
+  if (!state.kitchen) return;
+  state.kitchen.recipes = (state.kitchen.recipes || []).filter(function(r) { return r.id !== id; });
+  state.kitchen.cooks = (state.kitchen.cooks || []).filter(function(c) { return c.recipeId !== id; });
+  saveData();
+  kitchenSubView = 'recipes';
+  kitchenDetailId = null;
+  renderPage('kitchen');
+  toast('已删除');
+}
+
+// ─── 今天做了 → 写入烹饪记录 + 餐食流水 ───
+function guessMealTypeByTime() {
+  var h = new Date().getHours();
+  if (h < 10) return 'breakfast';
+  if (h < 15) return 'lunch';
+  if (h < 21) return 'dinner';
+  return 'snack';
+}
+function openCookModal(recipeId) {
+  var r = findRecipe(recipeId);
+  if (!r) return;
+  var old = document.getElementById('cookModal');
+  if (old) old.remove();
+  var mt = guessMealTypeByTime();
+  var typeOpts = mealSlotDefs().filter(function(t) {
+    return ['breakfast','lunch','dinner','snack'].indexOf(t.id) >= 0;
+  }).map(function(t) {
+    return '<option value="' + t.id + '"' + (t.id === mt ? ' selected' : '') + '>' + t.icon + ' ' + t.label + '</option>';
+  }).join('');
+  var rateOpts = RECIPE_RATINGS.map(function(x) {
+    return '<option value="' + x.key + '"' + ((r.rating || 'like') === x.key ? ' selected' : '') + '>' + x.icon + ' ' + x.label + '</option>';
+  }).join('');
+  var modal = document.createElement('div');
+  modal.className = 'modal-overlay show';
+  modal.id = 'cookModal';
+  modal.innerHTML = '<div class="modal-box" style="max-width:420px;">'
+    + '<h3>🍳 今天做了「' + escHtml(r.name || '') + '」</h3>'
+    + '<div class="form-row" style="margin-bottom:8px;">'
+    +   '<input class="input-field" type="date" id="cookDate" value="' + today() + '" style="flex:1;">'
+    +   '<select class="input-field" id="cookMealType" style="flex:1;">' + typeOpts + '</select>'
+    + '</div>'
+    + '<select class="input-field" id="cookRating" style="width:100%;margin-bottom:8px;">' + rateOpts + '</select>'
+    + '<input class="input-field" id="cookNote" placeholder="这次怎么样？（火候、咸淡、下次改进…）" style="width:100%;margin-bottom:12px;">'
+    + '<div style="font-size:11px;color:var(--muted);margin-bottom:12px;">保存后会同时写入「能量站 · 餐食」当天的记录。</div>'
+    + '<div class="modal-actions">'
+    +   '<button class="btn-sm" onclick="document.getElementById(\'cookModal\').remove()">取消</button>'
+    +   '<button class="btn-sm primary" onclick="saveCook(\'' + r.id + '\')">保存</button>'
+    + '</div></div>';
+  document.body.appendChild(modal);
+  modal.addEventListener('click', function(e) { if (e.target === modal) modal.remove(); });
+}
+function saveCook(recipeId) {
+  var r = findRecipe(recipeId);
+  if (!r) return;
+  var date = $('cookDate') ? ($('cookDate').value || today()) : today();
+  var mealType = $('cookMealType') ? $('cookMealType').value : guessMealTypeByTime();
+  var rating = $('cookRating') ? $('cookRating').value : '';
+  var note = $('cookNote') ? $('cookNote').value.trim() : '';
+
+  if (!state.kitchen) state.kitchen = { recipes:[], cooks:[] };
+  if (!state.kitchen.cooks) state.kitchen.cooks = [];
+  if (!state.bar) state.bar = { drinks:[], meals:[], perfumes:[] };
+  if (!state.bar.meals) state.bar.meals = [];
+
+  var mealId = 'ml' + Date.now();
+  state.bar.meals.push({
+    id: mealId,
+    date: date,
+    mealType: mealType,
+    content: r.name,
+    note: '🍳 自制' + (note ? ' · ' + note : ''),
+    time: nowHM()
+  });
+  state.kitchen.cooks.push({
+    id: 'ck' + Date.now(),
+    date: date,
+    recipeId: r.id,
+    recipeName: r.name,
+    rating: rating,
+    note: note,
+    mealId: mealId,
+    createdAt: new Date().toISOString()
+  });
+
+  if (r.status === 'want') r.status = 'tried';
+  if (rating) r.rating = rating;
+
+  saveData();
+  var m = document.getElementById('cookModal');
+  if (m) m.remove();
+  toast('已记入餐食 🍳');
+  renderPage('kitchen');
+}
+
+// 餐食记录 → 反查菜谱
+function recipeForMeal(m) {
+  if (!m) return null;
+  var c = kitchenCooks().filter(function(x) { return x.mealId === m.id; })[0];
+  if (c) {
+    var r0 = findRecipe(c.recipeId);
+    if (r0) return r0;
+  }
+  var name = (m.content || '').trim();
+  if (!name) return null;
+  return kitchenRecipes().filter(function(r) { return r.name && name.indexOf(r.name) >= 0; })[0] || null;
+}
+
 function renderCloset() {
   var mod = state.modules.find(function(m) { return m.id === 'closet'; });
   var toggleHtml = '<div class="journal-view-toggle" style="margin-bottom:14px;">'
@@ -12506,11 +13043,13 @@ function renderBarMeals() {
           + '</div>';
       }
       return recs.map(function(m) {
+        var rcp = recipeForMeal(m);
         return '<div class="meal-line">'
           + '<span class="meal-line-ic">'+t.icon+'</span>'
           + '<span class="meal-line-lb">'+t.label+'</span>'
           + '<span class="meal-line-tx" onclick="openMealModal(\''+m.id+'\')">'
           +   (m.content ? escHtml(m.content) : '<span style="color:var(--muted)">（未填写）</span>')
+          +   (rcp ? ' <span style="cursor:pointer;color:var(--accent);" onclick="event.stopPropagation();openRecipeFromMeal(\''+rcp.id+'\')" title="查看菜谱">🍳</span>' : '')
           +   (m.note ? ' <span class="meal-note">· '+linkify(m.note)+'</span>' : '')
           + '</span>'
           + '<button class="meal-line-del" onclick="deleteMeal(\''+m.id+'\')" title="删除">×</button>'
