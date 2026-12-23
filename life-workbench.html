@@ -11377,6 +11377,23 @@ function openRecipeFromMeal(id) {
   renderPage('kitchen');
 }
 
+// 链接规范化：没有协议时补 https://
+function normUrl(u) {
+  u = String(u || '').trim();
+  if (!u) return '';
+  if (/^(https?:\/\/|mailto:)/i.test(u)) return u;
+  return 'https://' + u;
+}
+// 输入链接时实时同步「打开」按钮
+function syncRecipeSrcLink(val) {
+  var a = $('recipeSrcLinkOpen');
+  if (!a) return;
+  var u = normUrl(val);
+  if (!u) { a.style.display = 'none'; return; }
+  a.style.display = 'inline-block';
+  a.href = u;
+}
+
 function recipeIngRowHtml(g) {
   g = g || {};
   return '<div class="recipe-row" data-ing>'
@@ -11489,7 +11506,10 @@ function renderRecipeDetail(mod) {
     +       '<input class="input-field" id="recipeSrcPlatform" placeholder="平台，如 小红书/B站" value="' + escHtml(src.platform || '') + '" style="flex:1;">'
     +       '<input class="input-field" id="recipeSrcAuthor" placeholder="博主 / 谁教的" value="' + escHtml(src.author || '') + '" style="flex:1;">'
     +     '</div>'
-    +     '<input class="input-field" id="recipeSrcLink" placeholder="原链接（可粘贴，方便回头查）" value="' + escHtml(src.link || '') + '" style="width:100%;">'
+    +     '<div class="form-row">'
+    +       '<input class="input-field" id="recipeSrcLink" placeholder="原链接（可粘贴，方便回头查）" value="' + escHtml(src.link || '') + '" style="flex:1;" oninput="syncRecipeSrcLink(this.value)">'
+    +       '<a id="recipeSrcLinkOpen" class="btn-sm" href="' + escHtml(normUrl(src.link)) + '" target="_blank" rel="noopener noreferrer" style="flex-shrink:0;text-decoration:none;display:inline-block;line-height:1.5;' + (src.link ? '' : 'display:none;') + '">↗ 打开</a>'
+    +     '</div>'
     +   '</div>'
     + '</details>'
     // 烹饪历史
