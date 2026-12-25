@@ -3199,7 +3199,11 @@ function homeQuickWorkoutBody(prefs) {
     + '</div>'
     + '<div class="home-hq-label">时长</div><div class="home-hq-chips">'+durationChips+'</div>'
     + '<input class="input-field home-hq-input" id="quickDur" type="number" min="1" value="'+escHtml(duration)+'" placeholder="自定义时长（分钟）" onkeydown="if(event.key===\'Enter\')quickAddWorkout()">'
-    + '<input class="input-field home-hq-input" id="quickNote" placeholder="备注（可选）" onkeydown="if(event.key===\'Enter\')quickAddWorkout()">'
+    + '<div class="home-hq-label">练了什么（可选）</div>'
+    + '<input class="input-field home-hq-input" id="quickNote" placeholder="这节练了什么，如：足弓激活 + 臀腿" onkeydown="if(event.key===\'Enter\')quickAddWorkout()">'
+    + '<details class="home-hq-details"><summary>💭 更多感受（可选）</summary>'
+    + '<input class="input-field home-hq-input" id="quickFeeling" placeholder="哪里累、哪块想再练、身体反应…" onkeydown="if(event.key===\'Enter\')quickAddWorkout()">'
+    + '</details>'
     + '<button class="btn-sm primary flash-record-btn" onclick="quickAddWorkout()">+ 记录这次运动</button>';
 }
 function homeQuickThinkBody(prefs) {
@@ -3477,7 +3481,8 @@ function getDayEvents(dateStr) {
   (state.gym.workouts || []).forEach(function(w) {
     if (w.date !== dateStr) return;
     evs.push({ src:'workout', id:w.id, time:w.time||'', endTime:w.endTime||'', icon:workoutDisplayIcon(w),
-      label:workoutFullLabel(w), cat:'activity', dur:w.duration||0, note:w.note||'' });
+      label:workoutFullLabel(w), cat:'activity', dur:w.duration||0,
+      note:[w.note||'', w.feeling ? '💭 '+w.feeling : ''].filter(Boolean).join(' · ') });
   });
   (state.gym.sleepData || []).forEach(function(s) {
     if (s.date !== dateStr) return;
@@ -4381,7 +4386,7 @@ function buildDiaryReviewIndex() {
   var byDate = {}, noteKeys = {};
   function ensureDay(date) {
     if (!date) return null;
-    if (!byDate[date]) byDate[date] = { date:date, diaries:[], notes:[], journals:[], conditions:[], libs:[] };
+    if (!byDate[date]) byDate[date] = { date:date, diaries:[], notes:[], journals:[], conditions:[], libs:[], workouts:[] };
     return byDate[date];
   }
   function addNote(date, note) {
@@ -4412,6 +4417,11 @@ function buildDiaryReviewIndex() {
   (state.gym.conditionLogs || []).forEach(function(c) {
     var d = ensureDay(c.date);
     if (d) d.conditions.push(c);
+  });
+  // 运动记录按日期汇入回顾
+  (state.gym.workouts || []).forEach(function(w) {
+    var d = ensureDay(w.date);
+    if (d) d.workouts.push(w);
   });
   // 书影音项目的进度/聆听日志按日期汇入，回顾里可点击跳回项目详情
   (state.library.items || []).forEach(function(it) {
@@ -4492,7 +4502,7 @@ function getDayActivities(dateStr) {
   // Workouts
   (state.gym.workouts || []).forEach(function(w) {
     if (w.date === dateStr) {
-      acts.push({ cat:'workout', icon:workoutDisplayIcon(w), text:workoutFullLabel(w)+(w.duration>0?' '+w.duration+'分钟':'')+(w.note?' · '+w.note:''), tag:'运动' });
+      acts.push({ cat:'workout', icon:workoutDisplayIcon(w), text:workoutFullLabel(w)+(w.duration>0?' '+w.duration+'分钟':'')+(w.note?' · '+w.note:'')+(w.feeling?' · 💭 '+w.feeling:''), tag:'运动' });
     }
   });
   // Sleep
@@ -4761,6 +4771,7 @@ function renderTodayDiary(todayStr) {
 var JOURNAL_RECAP_TYPES = [
   { id:'all', label:'全部' },
   { id:'diary', label:'日记' },
+  { id:'workout', label:'运动' },
   { id:'note', label:'随手记' },
   { id:'journal', label:'手记' },
   { id:'condition', label:'身体' },
@@ -4773,11 +4784,13 @@ function diaryReviewDayHasType(day, type) {
   var checkJournal = type === 'all' || type === 'journal';
   var checkCondition = type === 'all' || type === 'condition';
   var checkLib = type === 'all' || type === 'lib';
+  var checkWorkout = type === 'all' || type === 'workout';
   return (checkDiary && day.diaries.some(function(e) { return !!diaryReviewDiaryText(e); }))
     || (checkCondition && day.conditions.some(function(c) { return !!diaryReviewConditionText(c); }))
     || (checkNote && day.notes.length > 0)
     || (checkJournal && day.journals.some(function(e) { return !!(e.events || e.feelings || e.achievements); }))
-    || (checkLib && day.libs.length > 0);
+    || (checkLib && day.libs.length > 0)
+    || (checkWorkout && day.workouts && day.workouts.length > 0);
 }
 function diaryReviewDaySearchText(day, type) {
   var parts = [];
@@ -4795,6 +4808,9 @@ function diaryReviewDaySearchText(day, type) {
   }
   if (type === 'all' || type === 'lib') {
     day.libs.forEach(function(l) { parts.push(l.title, l.feeling || ''); });
+  }
+  if (type === 'all' || type === 'workout') {
+    (day.workouts || []).forEach(function(w) { parts.push(workoutDisplayName(w), w.note || '', w.feeling || ''); });
   }
   return parts.join('\n').toLowerCase();
 }
@@ -4917,6 +4933,22 @@ function renderJournalRecapDay(day) {
           + '<span class="recap-note-time">'+l.icon+' '+meta+'</span>'
           + '<div class="recap-note-content"><strong>'+escHtml(l.title)+'</strong>'+(l.feeling ? '<br>'+linkify(l.feeling) : '')+'</div>'
           + '</div>';
+      });
+      html += '</div>';
+    }
+  }
+  if (showAll || journalRecapType === 'workout') {
+    if (day.workouts && day.workouts.length) {
+      html += '<div class="recap-section"><div class="recap-section-head"><span>🏃 运动</span></div>';
+      day.workouts.forEach(function(w) {
+        var ep = w.episode ? ' · 第' + w.episode + '集' : '';
+        var dur = w.duration > 0 ? ' · ' + w.duration + ' 分钟' : '';
+        html += '<div class="recap-note-row">'
+          + '<span class="recap-note-time">' + workoutDisplayIcon(w) + ' ' + escHtml(w.time || '') + '</span>'
+          + '<div class="recap-note-content"><strong>' + escHtml(workoutDisplayName(w)) + escHtml(ep + dur) + '</strong>'
+          + (w.note ? '<br>' + linkify(w.note) : '')
+          + (w.feeling ? '<br><span style="color:var(--muted);">💭 ' + linkify(w.feeling) + '</span>' : '')
+          + '</div></div>';
       });
       html += '</div>';
     }
@@ -6612,6 +6644,7 @@ function createWorkoutRecord(options) {
     episode:project && project.kind === 'course' ? gymEpisodeNumber(options.episode) : 0,
     duration:duration,
     note:options.note || '',
+    feeling:options.feeling || '',
     time:time,
     endTime:time && duration > 0 ? addMin(time, duration) : ''
   };
@@ -6838,7 +6871,7 @@ function renderGymOverview(mod) {
     </div>`;
 }
 function quickAddWorkout() {
-  var projectInput = $('quickProject'), dur = $('quickDur'), note = $('quickNote');
+  var projectInput = $('quickProject'), dur = $('quickDur'), note = $('quickNote'), feeling = $('quickFeeling');
   if (!projectInput || !dur) return;
   var project = getGymProject(projectInput.value);
   if (!project) { toast('请选择运动项目'); return; }
@@ -6857,7 +6890,7 @@ function quickAddWorkout() {
   prefs.lastWorkoutDuration = String(duration);
   createWorkoutRecord({
     projectId:projectInput.value, episode:episode, date:today(), duration:duration,
-    note:note ? note.value.trim() : '', time:nowHM()
+    note:note ? note.value.trim() : '', feeling:feeling ? feeling.value.trim() : '', time:nowHM()
   });
   saveData();
   refreshHomeQuickPanel('quickDur');
@@ -7193,8 +7226,10 @@ function renderWorkoutDetail(mod) {
     + '<input class="input-field" id="detWkDate" type="date" value="'+escHtml(w.date||'')+'" style="display:block;width:100%;margin-bottom:14px;" onblur="autoSaveWorkoutDetail()">'
     + '<div class="section-title">⏱️ 时长（分钟）</div>'
     + '<input class="input-field" id="detWkDur" type="number" min="0" placeholder="分钟" value="'+(w.duration>0?w.duration:'')+'" style="display:block;width:100%;margin-bottom:14px;" onblur="autoSaveWorkoutDetail()" onkeydown="if(event.key===\'Enter\')this.blur()">'
-    + '<div class="section-title">📝 备注</div>'
-    + '<textarea class="input-field" id="detWkNote" placeholder="运动备注（如：5公里、配速、感受等，支持多行）..." rows="10" style="display:block;width:100%;margin-bottom:14px;font-size:14px;line-height:1.7;min-height:160px;" onblur="autoSaveWorkoutDetail()">'+escHtml(w.note||'')+'</textarea>'
+    + '<div class="section-title">🏃 练了什么</div>'
+    + '<textarea class="input-field" id="detWkNote" placeholder="这节练了什么、做到哪一步（如：足弓激活 + 臀腿，第3组力竭）" rows="6" style="display:block;width:100%;margin-bottom:14px;font-size:14px;line-height:1.7;min-height:110px;" onblur="autoSaveWorkoutDetail()">'+escHtml(w.note||'')+'</textarea>'
+    + '<div class="section-title">💭 更多感受（可选）</div>'
+    + '<textarea class="input-field" id="detWkFeeling" placeholder="哪里累、哪块想再练、身体反应、下次要注意的…" rows="4" style="display:block;width:100%;margin-bottom:14px;font-size:14px;line-height:1.7;min-height:90px;" onblur="autoSaveWorkoutDetail()">'+escHtml(w.feeling||'')+'</textarea>'
     + (w.fromPlan?'<div style="font-size:12px;color:var(--muted);background:var(--bg2);padding:8px 12px;border-radius:8px;">📋 此记录来自旧课表打卡</div>':'')
     + '</div>';
 }
@@ -7220,7 +7255,7 @@ function autoSaveWorkoutDetail() {
   if (wkView !== 'detail' || !wkDetailId) return;
   var w = (state.gym.workouts||[]).find(function(x) { return x.id === wkDetailId; });
   if (!w) return;
-  var projectEl = $('detWkProject'), dateEl = $('detWkDate'), durEl = $('detWkDur'), noteEl = $('detWkNote');
+  var projectEl = $('detWkProject'), dateEl = $('detWkDate'), durEl = $('detWkDur'), noteEl = $('detWkNote'), feelingEl = $('detWkFeeling');
   if (!projectEl || !dateEl || !durEl || !noteEl) return;
   var project = getGymProject(projectEl.value);
   if (project) { w.projectId = projectEl.value; w.type = project.name || '运动'; }
@@ -7231,6 +7266,7 @@ function autoSaveWorkoutDetail() {
   w.date = dateEl.value || today();
   w.duration = parseInt(durEl.value,10) || 0;
   w.note = noteEl.value.trim();
+  w.feeling = feelingEl ? feelingEl.value.trim() : '';
   saveData();
 }
 function workoutIcon(type) {
@@ -7271,7 +7307,8 @@ function openAddWorkoutModal(projectId, episode, defaultKind) {
     + '<div id="wkEpisodeHint" style="font-size:11px;color:var(--muted);margin-top:4px;">'+escHtml(isCourse?gymEpisodeHint(selected):'')+'</div></div>'
     + '<div class="form-row" style="margin-top:10px;"><input class="input-field" id="wkDate" type="date" value="'+today()+'" style="flex:1;">'
     + '<input class="input-field" id="wkDur" type="number" min="1" placeholder="时长（分钟）" value="'+escHtml((state.appPrefs||{}).lastWorkoutDuration||'30')+'" style="flex:1;"></div>'
-    + '<textarea class="input-field" id="wkNote" rows="3" placeholder="备注（可选）" style="margin-top:8px;"></textarea>'
+    + '<textarea class="input-field" id="wkNote" rows="3" placeholder="练了什么（可选，如：足弓激活 + 臀腿）" style="margin-top:8px;"></textarea>'
+    + '<input class="input-field" id="wkFeeling" placeholder="更多感受（可选）：哪里累、哪块想再练…" style="margin-top:8px;">'
     + '<div class="modal-actions"><button class="btn-sm" onclick="document.getElementById(\'addWorkoutModal\').remove()">取消</button>'
     + '<button class="btn-sm primary" onclick="addWorkout()">保存记录</button></div></div>';
   document.body.appendChild(m);
@@ -7287,7 +7324,7 @@ function workoutModalProjectChange() {
   if (hint) hint.textContent = isCourse ? gymEpisodeHint(select.value) : '';
 }
 function addWorkout() {
-  var select = $('wkProject'), date = $('wkDate'), dur = $('wkDur'), note = $('wkNote');
+  var select = $('wkProject'), date = $('wkDate'), dur = $('wkDur'), note = $('wkNote'), feeling = $('wkFeeling');
   var project = select ? getGymProject(select.value) : null;
   if (!project) { toast('请选择运动项目'); return; }
   var duration = parseInt(dur.value,10) || 0;
@@ -7299,7 +7336,7 @@ function addWorkout() {
     var total = gymEpisodeNumber(project.totalEpisodes);
     if (total > 0 && episode > total) { toast('集数不能超过课程总集数，请先编辑课程总集数'); return; }
   }
-  createWorkoutRecord({ projectId:select.value, episode:episode, date:date.value||today(), duration:duration, note:note.value.trim() });
+  createWorkoutRecord({ projectId:select.value, episode:episode, date:date.value||today(), duration:duration, note:note.value.trim(), feeling:feeling ? feeling.value.trim() : '' });
   var prefs = state.appPrefs || (state.appPrefs = {});
   prefs.lastWorkoutProject = select.value;
   prefs.lastWorkoutDuration = String(duration);
